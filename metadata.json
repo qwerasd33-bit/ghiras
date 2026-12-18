@@ -1,0 +1,6 @@
+{
+  "name": "غراس — منصة تكوين القيم التربوية",
+  "description": "منصة تربوية وتعليمية تفاعلية لمشروع غراس تحت مظلة شركة تكوين القيم، تربط الطالب وولي الأمر والمشرف والإدارة في رحلة غرس القيم والنماء.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
