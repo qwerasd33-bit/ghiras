@@ -1,0 +1,3114 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Award,
+  BookMarked,
+  BookOpen,
+  Briefcase,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ClipboardCheck,
+  Clock,
+  Compass,
+  FileText,
+  Gamepad2,
+  Home,
+  KeyRound,
+  LayoutDashboard,
+  ListChecks,
+  Lock,
+  MessageCircle,
+  MessageSquarePlus,
+  MinusCircle,
+  Plus,
+  PlusCircle,
+  Receipt,
+  Search,
+  Send,
+  Sparkles,
+  Star,
+  Trash2,
+  UserCheck,
+  UserMinus,
+  Users,
+  X,
+} from 'lucide-react';
+import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
+import { ScheduleSlotModal } from '../components/ScheduleSlotModal';
+import { StudentSocialProfileModal } from '../components/StudentSocialProfileModal';
+import { SupervisorFinanceAndSupportTab } from '../components/SupervisorFinanceAndSupportTab';
+import { SupervisorProgramsTab } from '../components/SupervisorProgramsTab';
+import { SupervisorTripsTab } from '../components/SupervisorTripsTab';
+import { useGhiras } from '../context/GhirasContext';
+import { DELIVERY_METHODS, FAMILY_LABELS, GROUP_TO_FAMILY } from '../data/officialCurriculum';
+import {
+  GROUP_MAP,
+  NEGATIVE_TRAIT_OPTIONS,
+  POSITIVE_TRAIT_OPTIONS,
+  TOOLKIT_ITEMS,
+} from '../data/seedData';
+import {
+  AttendanceStatus,
+  CompetitionValueItem,
+  PointCriterionKind,
+  ProgramSlotType,
+  ScheduleCellEntry,
+  TimeSlotDef,
+  ToolkitCategory,
+  ToolkitItem,
+  TraitPlanItem,
+} from '../types/ghiras';
+import { evaluateStudentAttendanceAlerts } from '../utils/studentAlerts';
+
+const SLOT_STYLE: Record<ProgramSlotType, { label: string; tone: string }> = {
+  qimi: { label: 'برنامج قيمي', tone: 'bg-amber-400/22 border-amber-500/40 text-amber-950' },
+  cultural_comp: { label: 'مسابقة ثقافية', tone: 'bg-sky-400/22 border-sky-500/40 text-sky-950' },
+  sports_comp: { label: 'مسابقة رياضية', tone: 'bg-lime-500/22 border-lime-600/40 text-lime-950' },
+  sports: { label: 'برنامج رياضي', tone: 'bg-emerald-500/22 border-emerald-600/40 text-emerald-950' },
+  skills: { label: 'برنامج مهاري', tone: 'bg-violet-400/20 border-violet-500/40 text-violet-950' },
+  other: { label: 'فقرة مخصصة', tone: 'bg-white/75 border-emerald-900/15 text-[#0b261d]' },
+};
+
+export const SupervisorPortal: React.FC = () => {
+  const {
+    session,
+    students,
+    notes,
+    messages,
+    invoices,
+    purchaseRequests,
+    designRequests,
+    activeSupervisorGroupId,
+    semesterWeeks,
+    activeWeek,
+    setActiveWeek,
+    curriculumPlans,
+    addCurriculumGoal,
+    deleteCurriculumGoal,
+    updateGoalAssignment,
+    submitGroupPlanForApproval,
+    getGroupFamilyGoals,
+    getAgreedWeekValue,
+    timeSlots,
+    scheduleGrid,
+    competitions,
+    isScheduleApproved,
+    toggleScheduleApproval,
+    getStudentWeekAttendance,
+    setStudentWeekAttendance,
+    programEvaluations,
+    getParentContactRecord,
+    getPartnershipCard,
+    savePartnershipCard,
+    addWeeklyTask,
+    deleteWeeklyTask,
+    pointCriteria,
+    awardPoints,
+    addPedagogicalNote,
+    toggleNoteTreatmentCompleted,
+    toggleNoteTraitCompleted,
+    replyParentMessage,
+    completedToolkitByGroup,
+    toggleToolkitCompleted,
+    groupPrograms,
+    tripPlans,
+    notify,
+  } = useGhiras();
+
+  const groupId = session?.groupId ?? activeSupervisorGroupId;
+  const activeGroup = GROUP_MAP[groupId];
+  const supervisorDisplayName = session?.displayName ?? activeGroup.supervisors[0].name;
+
+  const groupTripsCount = useMemo(
+    () => tripPlans.filter((t) => t.groupId === groupId).length,
+    [tripPlans, groupId]
+  );
+
+  const [activeTab, setActiveTab] = useState<
+    | 'dashboard'
+    | 'attendance'
+    | 'schedule'
+    | 'curriculum'
+    | 'programs'
+    | 'trips'
+    | 'finance_support'
+    | 'toolkit'
+    | 'notes_messages'
+  >('dashboard');
+  const [studentSearch, setStudentSearch] = useState('');
+
+  // Dedicated Attendance Week Switcher (allows reviewing/editing past weeks clearly)
+  const [attendanceWeek, setAttendanceWeek] = useState<number>(activeWeek);
+
+  // Official Curriculum Bag filter state + Custom Group Extra Goal form
+  const [goalDomainFilter, setGoalDomainFilter] = useState<string>('الكل');
+  const [goalAssignFilter, setGoalAssignFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
+  const [goalSearch, setGoalSearch] = useState('');
+  const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
+  const [showExtraGoalForm, setShowExtraGoalForm] = useState(false);
+  const [extraGoalDomain, setExtraGoalDomain] = useState('الأخلاقي');
+  const [extraGoalStandard, setExtraGoalStandard] = useState('');
+  const [extraGoalTitle, setExtraGoalTitle] = useState('');
+
+  // Schedule slot picker modal state & Program evaluation modal state
+  const [selectedSlot, setSelectedSlot] = useState<TimeSlotDef | null>(null);
+  const [evalTarget, setEvalTarget] = useState<{
+    slot: TimeSlotDef;
+    entry: ScheduleCellEntry;
+  } | null>(null);
+
+  // Confidential Student Details / Photo / PIN / Social Profile modal (NO WhatsApp for Supervisor)
+  const [socialStudentId, setSocialStudentId] = useState<string | null>(null);
+
+  // Emergency Zero-Prep Toolkit state
+  const [toolkitFilter, setToolkitFilter] = useState<'الكل' | ToolkitCategory>('الكل');
+  const [selectedToolkit, setSelectedToolkit] = useState<ToolkitItem | null>(null);
+
+  // Dynamic Points (Reward / Deduction) modal state + multi-student selection
+  const [pointsModal, setPointsModal] = useState<{
+    open: boolean;
+    mode: 'single' | 'group';
+    studentId?: string;
+  }>({ open: false, mode: 'single' });
+  const [selectedGroupPointIds, setSelectedGroupPointIds] = useState<string[]>([]);
+  const [pointsTxType, setPointsTxType] = useState<PointCriterionKind>('reward');
+  const [pointsReason, setPointsReason] = useState<string>('الحضور');
+  const [pointsAmount, setPointsAmount] = useState<number>(15);
+  const [pointsNote, setPointsNote] = useState<string>('');
+
+  // Weekly Partnership Card editor state (for activeWeek) + Competition values approval
+  const currentCard = getPartnershipCard(activeWeek, groupId);
+  const [cardValueTitle, setCardValueTitle] = useState(currentCard.valueTitle);
+  const [cardSummary, setCardSummary] = useState(currentCard.summary);
+  const [cardHomeQuestion, setCardHomeQuestion] = useState(currentCard.homeQuestion);
+  const [cardHomeActivity, setCardHomeActivity] = useState(currentCard.homeActivity);
+  const [selectedCompValueIds, setSelectedCompValueIds] = useState<string[]>(
+    (currentCard.approvedCompetitionValues ?? []).map((c) => c.competitionId)
+  );
+
+  useEffect(() => {
+    const fresh = getPartnershipCard(activeWeek, groupId);
+    setCardValueTitle(fresh.valueTitle);
+    setCardSummary(fresh.summary);
+    setCardHomeQuestion(fresh.homeQuestion);
+    setCardHomeActivity(fresh.homeActivity);
+    setSelectedCompValueIds((fresh.approvedCompetitionValues ?? []).map((c) => c.competitionId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWeek, groupId]);
+
+  // Add Weekly Task form state (without value categories)
+  const [taskTargetStudentId, setTaskTargetStudentId] = useState<string>('all');
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskDesc, setTaskDesc] = useState('');
+  const [taskPoints, setTaskPoints] = useState<number>(15);
+
+  const groupStudents = useMemo(
+    () => students.filter((s) => s.groupId === groupId),
+    [students, groupId]
+  );
+
+  const consecutiveAbsentStudents = useMemo(
+    () =>
+      groupStudents
+        .map((st) => ({
+          student: st,
+          alerts: evaluateStudentAttendanceAlerts(
+            st,
+            getStudentWeekAttendance(attendanceWeek, st.id)
+          ),
+        }))
+        .filter((item) => item.alerts.hasConsecutiveAbsenceAlert),
+    [groupStudents, attendanceWeek, getStudentWeekAttendance]
+  );
+
+  const selectedSocialStudent = useMemo(
+    () => groupStudents.find((s) => s.id === socialStudentId) ?? null,
+    [groupStudents, socialStudentId]
+  );
+
+  // Filter + Auto-Sink students marked 'absent' in attendanceWeek to the bottom
+  const filteredGroupStudents = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    const list = !q
+      ? [...groupStudents]
+      : groupStudents.filter((s) => s.name.toLowerCase().includes(q) || s.grade.includes(q));
+
+    return list.sort((a, b) => {
+      const aAbsent = getStudentWeekAttendance(attendanceWeek, a.id) === 'absent' ? 1 : 0;
+      const bAbsent = getStudentWeekAttendance(attendanceWeek, b.id) === 'absent' ? 1 : 0;
+      return aAbsent - bAbsent;
+    });
+  }, [groupStudents, studentSearch, attendanceWeek, getStudentWeekAttendance]);
+
+  // Structured Pedagogical Note form state (Per-trait dev/treatment plans — NO category pills)
+  const [noteStudentId, setNoteStudentId] = useState<string>('');
+  const [selectedPositiveTraits, setSelectedPositiveTraits] = useState<string[]>([]);
+  const [customPositiveInput, setCustomPositiveInput] = useState('');
+  const [showCustomPositive, setShowCustomPositive] = useState(false);
+  const [selectedNegativeTraits, setSelectedNegativeTraits] = useState<string[]>([]);
+  const [customNegativeInput, setCustomNegativeInput] = useState('');
+  const [showCustomNegative, setShowCustomNegative] = useState(false);
+  const [traitPlanDrafts, setTraitPlanDrafts] = useState<Record<string, string>>({});
+  const [noteText, setNoteText] = useState<string>('');
+
+  // Parent message inline reply drafts
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  const effectiveNoteStudentId = groupStudents.some((s) => s.id === noteStudentId)
+    ? noteStudentId
+    : groupStudents[0]?.id ?? '';
+
+  const attendanceSummary = useMemo(() => {
+    let present = 0;
+    let late = 0;
+    let absent = 0;
+    let unmarked = 0;
+    groupStudents.forEach((s) => {
+      const st = getStudentWeekAttendance(attendanceWeek, s.id);
+      if (st === 'present') present += 1;
+      else if (st === 'late') late += 1;
+      else if (st === 'absent') absent += 1;
+      else unmarked += 1;
+    });
+    const marked = present + late + absent;
+    const rate = marked > 0 ? Math.round(((present + late * 0.5) / marked) * 100) : 0;
+    return { present, late, absent, unmarked, total: groupStudents.length, marked, rate };
+  }, [groupStudents, attendanceWeek, getStudentWeekAttendance]);
+
+  const groupPlan = curriculumPlans[groupId];
+  const agreedValueThisWeek = getAgreedWeekValue(groupId, activeWeek);
+  const groupFamilyGoals = getGroupFamilyGoals(groupId);
+  const familyLabel = FAMILY_LABELS[GROUP_TO_FAMILY[groupId]];
+
+  const goalDomains = useMemo(() => {
+    const set = new Set<string>();
+    groupFamilyGoals.forEach((g) => set.add(g.domain));
+    return ['الكل', ...Array.from(set)];
+  }, [groupFamilyGoals]);
+
+  const assignedGoalsCount = useMemo(() => {
+    const map = groupPlan?.assignments ?? {};
+    return groupFamilyGoals.filter(
+      (g) => map[g.id]?.weekNumber !== null && map[g.id]?.weekNumber !== undefined
+    ).length;
+  }, [groupFamilyGoals, groupPlan]);
+
+  // Accomplished / delivered goals from the educational bag up to the current activeWeek
+  const accomplishedGoalsCount = useMemo(() => {
+    const map = groupPlan?.assignments ?? {};
+    return groupFamilyGoals.filter((g) => {
+      const wn = map[g.id]?.weekNumber;
+      return typeof wn === 'number' && wn <= activeWeek;
+    }).length;
+  }, [groupFamilyGoals, groupPlan, activeWeek]);
+
+  const curriculumProgressPct =
+    groupFamilyGoals.length > 0
+      ? Math.round((accomplishedGoalsCount / groupFamilyGoals.length) * 100)
+      : 0;
+
+  const filteredFamilyGoals = useMemo(() => {
+    const map = groupPlan?.assignments ?? {};
+    const q = goalSearch.trim().toLowerCase();
+    return groupFamilyGoals.filter((g) => {
+      if (goalDomainFilter !== 'الكل' && g.domain !== goalDomainFilter) return false;
+      const isAssigned = map[g.id]?.weekNumber !== null && map[g.id]?.weekNumber !== undefined;
+      if (goalAssignFilter === 'assigned' && !isAssigned) return false;
+      if (goalAssignFilter === 'unassigned' && isAssigned) return false;
+      if (
+        q &&
+        !g.title.toLowerCase().includes(q) &&
+        !g.standard.toLowerCase().includes(q) &&
+        !g.domain.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [groupFamilyGoals, groupPlan, goalDomainFilter, goalAssignFilter, goalSearch]);
+
+  const filteredToolkit = useMemo(() => {
+    if (toolkitFilter === 'الكل') return TOOLKIT_ITEMS;
+    return TOOLKIT_ITEMS.filter((item) => item.category === toolkitFilter);
+  }, [toolkitFilter]);
+
+  const groupNotes = useMemo(() => {
+    const ids = new Set(groupStudents.map((s) => s.id));
+    return notes.filter((n) => ids.has(n.studentId));
+  }, [notes, groupStudents]);
+
+  const groupParentMessages = useMemo(
+    () => messages.filter((m) => m.groupId === groupId),
+    [messages, groupId]
+  );
+
+  const groupEvaluations = useMemo(
+    () => programEvaluations.filter((ev) => ev.groupId === groupId),
+    [programEvaluations, groupId]
+  );
+
+  // Program Evaluation breakdown: overall + Admin + Group Supervisors + Events Committee (if present)
+  const groupEvalBreakdown = useMemo(() => {
+    const calcAvg = (list: typeof groupEvaluations) => {
+      if (list.length === 0) return null;
+      const sum = list.reduce(
+        (acc, ev) => acc + (ev.prepQualityRating + ev.executionRating) / 2,
+        0
+      );
+      return (sum / list.length).toFixed(1);
+    };
+    const adminList = groupEvaluations.filter((ev) => ev.evaluatorRole === 'admin');
+    const supList = groupEvaluations.filter((ev) => ev.evaluatorRole === 'supervisor');
+    const comList = groupEvaluations.filter((ev) => ev.evaluatorRole === 'committee');
+
+    return {
+      overall: calcAvg(groupEvaluations),
+      totalCount: groupEvaluations.length,
+      admin: calcAvg(adminList),
+      supervisor: calcAvg(supList),
+      committee: calcAvg(comList),
+    };
+  }, [groupEvaluations]);
+
+  // Competitions with embedded pedagogical values for this group & week (requiring supervisor approval before parents)
+  const weekValueCompetitions = useMemo<CompetitionValueItem[]>(() => {
+    const result: CompetitionValueItem[] = [];
+    const seenIds = new Set<string>();
+
+    // First include competitions explicitly scheduled in this group's activeWeek schedule
+    timeSlots.forEach((slot) => {
+      const entry = scheduleGrid[`${activeWeek}:${groupId}:${slot.id}`];
+      if (entry?.competitionId) {
+        const comp = competitions.find((c) => c.id === entry.competitionId);
+        if (comp && comp.embeddedValue?.trim() && !seenIds.has(comp.id)) {
+          seenIds.add(comp.id);
+          result.push({
+            competitionId: comp.id,
+            competitionTitle: comp.title,
+            valueTitle: comp.embeddedValue.trim(),
+          });
+        }
+      }
+    });
+
+    // Also include competitions created for this week & matching stage that carry a pedagogical value
+    competitions.forEach((comp) => {
+      if (
+        comp.weekNumber === activeWeek &&
+        (comp.targetStage === 'all' || comp.targetStage === activeGroup.stage) &&
+        comp.embeddedValue?.trim() &&
+        !seenIds.has(comp.id)
+      ) {
+        seenIds.add(comp.id);
+        result.push({
+          competitionId: comp.id,
+          competitionTitle: comp.title,
+          valueTitle: comp.embeddedValue.trim(),
+        });
+      }
+    });
+
+    return result;
+  }, [timeSlots, scheduleGrid, activeWeek, groupId, competitions, activeGroup.stage]);
+
+  const completedToolkitIds = useMemo(
+    () =>
+      TOOLKIT_ITEMS.filter((it) => Boolean(completedToolkitByGroup[`${groupId}:${it.id}`])).map(
+        (it) => it.id
+      ),
+    [completedToolkitByGroup, groupId]
+  );
+
+  const rewardCriteria = useMemo(
+    () => pointCriteria.filter((c) => c.kind === 'reward'),
+    [pointCriteria]
+  );
+  const deductionCriteria = useMemo(
+    () => pointCriteria.filter((c) => c.kind === 'deduction'),
+    [pointCriteria]
+  );
+
+  const groupProgramsCount = useMemo(
+    () => groupPrograms.filter((p) => p.groupId === groupId).length,
+    [groupPrograms, groupId]
+  );
+
+  const groupAvgPoints = useMemo(() => {
+    if (groupStudents.length === 0) return 0;
+    return Math.round(groupStudents.reduce((s, st) => s + st.points, 0) / groupStudents.length);
+  }, [groupStudents]);
+
+  const topGroupStudents = useMemo(
+    () => [...groupStudents].sort((a, b) => b.points - a.points).slice(0, 5),
+    [groupStudents]
+  );
+
+  const groupInvoicesCount = useMemo(
+    () => invoices.filter((inv) => inv.groupId === groupId).length,
+    [invoices, groupId]
+  );
+
+  const groupSupportCount = useMemo(
+    () =>
+      purchaseRequests.filter((p) => p.groupId === groupId).length +
+      designRequests.filter((d) => d.groupId === groupId).length,
+    [purchaseRequests, designRequests, groupId]
+  );
+
+  const activeGroupTasks = useMemo(() => {
+    const seen = new Map<
+      string,
+      {
+        title: string;
+        points: number;
+        sampleStudentId: string;
+        sampleTaskId: string;
+        assignedCount: number;
+        completedCount: number;
+      }
+    >();
+    groupStudents.forEach((st) => {
+      st.weeklyTasks.forEach((t) => {
+        const existing = seen.get(t.title);
+        if (existing) {
+          existing.assignedCount += 1;
+          if (t.completed) existing.completedCount += 1;
+        } else {
+          seen.set(t.title, {
+            title: t.title,
+            points: t.points,
+            sampleStudentId: st.id,
+            sampleTaskId: t.id,
+            assignedCount: 1,
+            completedCount: t.completed ? 1 : 0,
+          });
+        }
+      });
+    });
+    return Array.from(seen.values());
+  }, [groupStudents]);
+
+  const presentTodayStudentIds = useMemo(
+    () =>
+      groupStudents
+        .filter((s) => {
+          const st = getStudentWeekAttendance(attendanceWeek, s.id);
+          return st === 'present' || st === 'late';
+        })
+        .map((s) => s.id),
+    [groupStudents, attendanceWeek, getStudentWeekAttendance]
+  );
+
+  const openSinglePoints = (studentId: string) => {
+    setPointsTxType('reward');
+    const first = rewardCriteria[0];
+    setPointsReason(first?.label ?? 'الحضور');
+    setPointsAmount(first?.points ?? 15);
+    setPointsNote('');
+    setPointsModal({ open: true, mode: 'single', studentId });
+  };
+
+  const openGroupPoints = () => {
+    setPointsTxType('reward');
+    const first = rewardCriteria[0];
+    setPointsReason(first?.label ?? 'المشاركة في برنامج');
+    setPointsAmount(first?.points ?? 15);
+    setPointsNote(`تفاعل جماعي متميز لمجموعة ${activeGroup.name}`);
+    setSelectedGroupPointIds(
+      presentTodayStudentIds.length > 0
+        ? presentTodayStudentIds
+        : groupStudents.map((s) => s.id)
+    );
+    setPointsModal({ open: true, mode: 'group' });
+  };
+
+  const toggleGroupPointStudent = (studentId: string) => {
+    setSelectedGroupPointIds((prev) =>
+      prev.includes(studentId) ? prev.filter((id) => id !== studentId) : [...prev, studentId]
+    );
+  };
+
+  const handleCommitPoints = (e: React.FormEvent) => {
+    e.preventDefault();
+    const finalIds =
+      pointsModal.mode === 'single' && pointsModal.studentId
+        ? [pointsModal.studentId]
+        : selectedGroupPointIds;
+    if (finalIds.length === 0) return;
+
+    const absAmt = Math.max(1, Math.abs(pointsAmount));
+    const signedAmount = pointsTxType === 'deduction' ? -absAmt : absAmt;
+
+    awardPoints({
+      studentIds: finalIds,
+      amount: signedAmount,
+      reason: pointsReason.trim() || (signedAmount < 0 ? 'خصم نقاط' : 'إضافة نقاط'),
+      awardedBy: supervisorDisplayName,
+      note: pointsNote,
+    });
+    setPointsModal({ open: false, mode: 'single' });
+  };
+
+  const togglePositiveTrait = (trait: string) => {
+    setSelectedPositiveTraits((prev) =>
+      prev.includes(trait) ? prev.filter((t) => t !== trait) : [...prev, trait]
+    );
+  };
+
+  const toggleNegativeTrait = (trait: string) => {
+    setSelectedNegativeTraits((prev) =>
+      prev.includes(trait) ? prev.filter((t) => t !== trait) : [...prev, trait]
+    );
+  };
+
+  const addCustomPositiveTrait = () => {
+    const items = customPositiveInput
+      .split(/[،,]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (items.length === 0) return;
+    setSelectedPositiveTraits((prev) => {
+      const next = [...prev];
+      items.forEach((t) => {
+        if (!next.includes(t)) next.push(t);
+      });
+      return next;
+    });
+    setCustomPositiveInput('');
+  };
+
+  const addCustomNegativeTrait = () => {
+    const items = customNegativeInput
+      .split(/[،,]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (items.length === 0) return;
+    setSelectedNegativeTraits((prev) => {
+      const next = [...prev];
+      items.forEach((t) => {
+        if (!next.includes(t)) next.push(t);
+      });
+      return next;
+    });
+    setCustomNegativeInput('');
+  };
+
+  const handleSaveNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!effectiveNoteStudentId) return;
+
+    const finalPositive = [...selectedPositiveTraits];
+    if (showCustomPositive && customPositiveInput.trim()) {
+      customPositiveInput
+        .split(/[،,]/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .forEach((t) => {
+          if (!finalPositive.includes(t)) finalPositive.push(t);
+        });
+    }
+
+    const finalNegative = [...selectedNegativeTraits];
+    if (showCustomNegative && customNegativeInput.trim()) {
+      customNegativeInput
+        .split(/[،,]/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .forEach((t) => {
+          if (!finalNegative.includes(t)) finalNegative.push(t);
+        });
+    }
+
+    const traitPlans: TraitPlanItem[] = [
+      ...finalPositive.map((trait) => ({
+        trait,
+        kind: 'positive' as const,
+        plan: (traitPlanDrafts[`pos:${trait}`] ?? '').trim(),
+        completed: false,
+      })),
+      ...finalNegative.map((trait) => ({
+        trait,
+        kind: 'negative' as const,
+        plan: (traitPlanDrafts[`neg:${trait}`] ?? '').trim(),
+        completed: false,
+      })),
+    ];
+
+    if (traitPlans.length === 0 && !noteText.trim()) {
+      return;
+    }
+
+    addPedagogicalNote({
+      studentId: effectiveNoteStudentId,
+      author: supervisorDisplayName,
+      content: noteText.trim(),
+      positiveTraits: finalPositive,
+      negativeTraits: finalNegative,
+      traitPlans,
+    });
+
+    setSelectedPositiveTraits([]);
+    setCustomPositiveInput('');
+    setShowCustomPositive(false);
+    setSelectedNegativeTraits([]);
+    setCustomNegativeInput('');
+    setShowCustomNegative(false);
+    setTraitPlanDrafts({});
+    setNoteText('');
+  };
+
+  const handleAddExtraGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!extraGoalTitle.trim()) return;
+    addCurriculumGoal({
+      familyId: GROUP_TO_FAMILY[groupId],
+      customGroupId: groupId,
+      domain: extraGoalDomain.trim() || 'الأخلاقي',
+      standard: extraGoalStandard.trim() || `هدف إضافي لمجموعة ${activeGroup.name}`,
+      title: extraGoalTitle.trim(),
+      indicators: [],
+    });
+    setExtraGoalTitle('');
+    setExtraGoalStandard('');
+    setShowExtraGoalForm(false);
+  };
+
+  const handleAddWeeklyTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!taskTitle.trim()) return;
+    addWeeklyTask(
+      {
+        groupId,
+        studentId: taskTargetStudentId === 'all' ? undefined : taskTargetStudentId,
+      },
+      {
+        title: taskTitle.trim(),
+        description: taskDesc.trim() || `مهمة أسبوعية من مشرف مجموعة ${activeGroup.name}`,
+        points: taskPoints,
+      }
+    );
+    setTaskTitle('');
+    setTaskDesc('');
+  };
+
+  const handleDeleteTaskAcrossGroup = (title: string) => {
+    groupStudents.forEach((st) => {
+      st.weeklyTasks
+        .filter((t) => t.title === title)
+        .forEach((t) => deleteWeeklyTask(st.id, t.id));
+    });
+  };
+
+  const toggleCompValueSelection = (compId: string) => {
+    setSelectedCompValueIds((prev) =>
+      prev.includes(compId) ? prev.filter((id) => id !== compId) : [...prev, compId]
+    );
+  };
+
+  const handleSavePartnershipCard = (approved: boolean) => {
+    const chosenCompValues = weekValueCompetitions.filter((c) =>
+      selectedCompValueIds.includes(c.competitionId)
+    );
+    savePartnershipCard(activeWeek, groupId, {
+      valueTitle: cardValueTitle.trim() || currentCard.valueTitle,
+      summary: cardSummary.trim() || currentCard.summary,
+      homeQuestion: cardHomeQuestion.trim() || currentCard.homeQuestion,
+      homeActivity: cardHomeActivity.trim() || currentCard.homeActivity,
+      approvedCompetitionValues: chosenCompValues,
+      approved,
+      approvedBy: approved ? supervisorDisplayName : undefined,
+    });
+  };
+
+  const markAllPresent = () => {
+    let updatedCount = 0;
+    groupStudents.forEach((s) => {
+      if (getStudentWeekAttendance(attendanceWeek, s.id) !== 'present') {
+        setStudentWeekAttendance(attendanceWeek, s.id, 'present', { silent: true });
+        updatedCount += 1;
+      }
+    });
+    if (updatedCount > 0) {
+      notify(
+        `تم تحضير ${updatedCount} طالباً حاضراً للأسبوع ${attendanceWeek} وإضافة نقاط الحضور (+15 نقطة) تلقائياً.`
+      );
+    }
+  };
+
+  const planStatusBadge = {
+    approved: { text: 'خطة معتمدة من الإدارة ✓', tone: 'text-emerald-800' },
+    pending: { text: 'مرفوعة وبانتظار اعتماد الإدارة', tone: 'text-amber-700' },
+    revision: { text: 'أُعيدت من الإدارة للتعديل', tone: 'text-rose-700' },
+    draft: { text: 'مسودة قيد التوزيع', tone: 'text-[#4a695c]' },
+  }[groupPlan?.status ?? 'draft'];
+
+  const renderAttendanceBtn = (
+    studentId: string,
+    current: AttendanceStatus | undefined,
+    target: AttendanceStatus,
+    label: string,
+    Icon: React.FC<{ size?: number }>
+  ) => {
+    const active = current === target;
+    const activeClasses =
+      target === 'present'
+        ? 'bg-emerald-700 text-white shadow-sm'
+        : target === 'late'
+        ? 'bg-amber-500 text-white shadow-sm'
+        : 'bg-rose-600 text-white shadow-sm';
+
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          setStudentWeekAttendance(attendanceWeek, studentId, active ? null : target)
+        }
+        className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+          active
+            ? activeClasses
+            : 'bg-white/55 text-[#375549] border border-white/80 hover:bg-white/85'
+        }`}
+      >
+        <Icon size={14} />
+        <span>{label}</span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="space-y-6 lg:space-y-8">
+      {/* Header & Workspace Navigation Tabs */}
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold text-emerald-800 mb-1">
+            مشرف مجموعة {activeGroup.name} · {supervisorDisplayName} · {activeGroup.stageLabel}
+          </p>
+          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0b261d]">
+            بوابة مشرف مجموعة {activeGroup.name}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-white/55 border border-white/80 overflow-x-auto max-w-full">
+          <button
+            type="button"
+            onClick={() => setActiveTab('dashboard')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'dashboard'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <LayoutDashboard size={16} />
+            <span>لوحة المجموعة</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('attendance')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'attendance'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <ClipboardCheck size={16} />
+            <span>التحضير والنقاط ({groupStudents.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('schedule')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'schedule'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <CalendarClock size={16} />
+            <span>الجدول الأسبوعي</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('curriculum')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'curriculum'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <BookMarked size={16} />
+            <span>توزيع الحقيبة</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('programs')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'programs'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <Sparkles size={16} />
+            <span>برامج الطلاب ({groupProgramsCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('trips')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'trips'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <Compass size={16} />
+            <span>إقامة رحلة{groupTripsCount > 0 ? ` (${groupTripsCount})` : ''}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('finance_support')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'finance_support'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <Receipt size={16} />
+            <span>الفواتير والخدمات</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('toolkit')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'toolkit'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <Briefcase size={16} />
+            <span>حقيبة المشرف</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('notes_messages')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'notes_messages'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <MessageSquarePlus size={16} />
+            <span>
+              الملاحظات والرسائل
+              {groupParentMessages.length > 0 ? ` (${groupParentMessages.length})` : ''}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 0: Comprehensive Group Dashboard (لوحة المجموعة) */}
+      {activeTab === 'dashboard' && (
+        <div className="space-y-6">
+          {/* Group Hero Strip */}
+          <section className="glass-emerald-focal rounded-3xl p-6 text-white">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              <div className="space-y-1.5">
+                <span className="text-xs font-bold text-amber-200 block">
+                  لوحة متابعة مجموعة {activeGroup.name} · {activeGroup.stageLabel} · الأسبوع{' '}
+                  {activeWeek}
+                </span>
+                <h2 className="font-display font-extrabold text-2xl">
+                  {agreedValueThisWeek
+                    ? `قيمة الأسبوع: ${agreedValueThisWeek.programName || agreedValueThisWeek.title}`
+                    : `شعار المجموعة: ${activeGroup.character}`}
+                </h2>
+                <p className="text-xs text-emerald-100/90">
+                  مشرفو المجموعة:{' '}
+                  {activeGroup.supervisors.map((s) => s.name).join(' · ')}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('attendance')}
+                  className="min-h-[42px] px-4 py-2 rounded-2xl bg-white/15 border border-white/30 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 hover:bg-white/25 cursor-pointer"
+                >
+                  <ClipboardCheck size={16} />
+                  <span>تحضير الأسبوع {attendanceWeek}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openGroupPoints}
+                  className="min-h-[42px] px-4 py-2 rounded-2xl bg-amber-300 text-[#0b261d] text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 hover:bg-amber-200 shadow-md cursor-pointer"
+                >
+                  <Users size={16} />
+                  <span>نقاط جماعية</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* 4 Group KPIs */}
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* KPI 1: Big Attendance Number + Small Absence Number */}
+            <div className="glass-panel rounded-3xl p-5 space-y-1.5">
+              <span className="text-xs font-bold text-[#4a695c]">طلاب المجموعة والحضور</span>
+              <div className="flex items-baseline gap-2.5 tabular-nums">
+                <span className="font-display font-extrabold text-3xl text-emerald-800">
+                  {attendanceSummary.present + attendanceSummary.late}
+                </span>
+                <span className="text-xs font-bold text-emerald-900">حاضر</span>
+                <span aria-hidden="true" className="text-[#0b261d]/20">
+                  ·
+                </span>
+                <span className="text-xs font-extrabold text-rose-700">
+                  غياب: {attendanceSummary.absent}
+                </span>
+              </div>
+              <p className="text-xs text-[#4a695c] tabular-nums">
+                إجمالي المجموعة: {groupStudents.length} · الأسبوع {attendanceWeek} · غير مرصود:{' '}
+                {attendanceSummary.unmarked}
+              </p>
+            </div>
+
+            {/* KPI 2: Program Evaluations Breakdown (replaces Average Student Points) */}
+            <div className="glass-panel rounded-3xl p-5 space-y-1.5">
+              <span className="text-xs font-bold text-[#4a695c]">تقييم البرامج</span>
+              <div className="flex items-baseline gap-2 tabular-nums">
+                <span className="font-display font-extrabold text-3xl text-amber-700">
+                  {groupEvalBreakdown.overall ?? '—'}
+                </span>
+                {groupEvalBreakdown.overall && (
+                  <span className="text-xs font-bold text-[#4a695c]">
+                    من ٥ ({groupEvalBreakdown.totalCount} تقييم)
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-bold text-[#375549] tabular-nums">
+                <span>الإدارة: {groupEvalBreakdown.admin ?? '—'}</span>
+                <span aria-hidden="true">·</span>
+                <span>المجموعة: {groupEvalBreakdown.supervisor ?? '—'}</span>
+                {groupEvalBreakdown.committee && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-800">
+                      لجنة الفعاليات: {groupEvalBreakdown.committee}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* KPI 3: Educational Curriculum Bag Accomplishment Stats */}
+            <div className="glass-panel rounded-3xl p-5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-[#4a695c]">إنجاز الحقيبة التربوية</span>
+                <span className="font-extrabold text-emerald-800 tabular-nums">
+                  {curriculumProgressPct}٪
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2 tabular-nums">
+                <span className="font-display font-extrabold text-3xl text-emerald-800">
+                  {accomplishedGoalsCount}
+                </span>
+                <span className="text-xs font-bold text-[#4a695c]">
+                  منجَز من {groupFamilyGoals.length} هدف (موزّع {assignedGoalsCount})
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-emerald-950/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#0b5d44] transition-all"
+                  style={{ width: `${Math.max(4, curriculumProgressPct)}%` }}
+                />
+              </div>
+            </div>
+
+            {/* KPI 4: Follow-ups & Support */}
+            <div className="glass-panel rounded-3xl p-5 space-y-1.5">
+              <span className="text-xs font-bold text-[#4a695c]">المتابعة والخدمات</span>
+              <div className="font-display font-extrabold text-3xl text-[#0b261d] tabular-nums">
+                {consecutiveAbsentStudents.length}
+                <span className="text-xs font-bold text-rose-700 mr-2">تنبيه غياب</span>
+              </div>
+              <p className="text-xs text-[#4a695c] tabular-nums">
+                {groupInvoicesCount} فواتير · {groupSupportCount} طلبات مساندة
+              </p>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Weekly Partnership Card Approval Editor (7 cols) */}
+            <section className="lg:col-span-7 glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b glass-divider">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-700/12 text-emerald-800 flex items-center justify-center shrink-0">
+                    <Home size={19} />
+                  </div>
+                  <div>
+                    <h3 className="font-display font-extrabold text-lg text-[#0b261d]">
+                      بطاقة الشراكة الأسبوعية — الأسبوع {activeWeek}
+                    </h3>
+                    <p className="text-xs text-[#4a695c]">
+                      لا تظهر في بوابة أولياء الأمور إلا بعد اعتمادها ونشرها من المشرف
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold ${
+                    currentCard.approved
+                      ? 'bg-emerald-600/15 text-emerald-900'
+                      : 'bg-amber-500/15 text-amber-900'
+                  }`}
+                >
+                  {currentCard.approved ? 'منشورة لأولياء الأمور ✓' : 'مسودة (مخفية عن ولي الأمر)'}
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#375549] mb-1">
+                    عنوان قيمة اليوم / الأسبوع
+                  </label>
+                  <input
+                    type="text"
+                    value={cardValueTitle}
+                    onChange={(e) => setCardValueTitle(e.target.value)}
+                    className="w-full glass-input rounded-xl px-3.5 py-2 text-sm font-bold text-[#0b261d]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#375549] mb-1">
+                    ملخص ماذا تعلمنا اليوم؟
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={cardSummary}
+                    onChange={(e) => setCardSummary(e.target.value)}
+                    className="w-full glass-input rounded-xl px-3.5 py-2 text-sm text-[#0b261d] resize-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-[#375549] mb-1">
+                      سؤال حواري مقترح للبيت
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={cardHomeQuestion}
+                      onChange={(e) => setCardHomeQuestion(e.target.value)}
+                      className="w-full glass-input rounded-xl px-3 py-2 text-xs text-[#0b261d] resize-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#375549] mb-1">
+                      نشاط منزلي مقترح
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={cardHomeActivity}
+                      onChange={(e) => setCardHomeActivity(e.target.value)}
+                      className="w-full glass-input rounded-xl px-3 py-2 text-xs text-[#0b261d] resize-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Competition Values Approval Checklist (Appears before Parents) */}
+                {weekValueCompetitions.length > 0 && (
+                  <div className="rounded-2xl bg-amber-500/8 border border-amber-600/25 p-3.5 space-y-2">
+                    <span className="block text-xs font-extrabold text-amber-950">
+                      قيم المسابقات والفعاليات لهذا الأسبوع (اختر ما تعتمده ليظهر لأولياء الأمور):
+                    </span>
+                    <div className="space-y-1.5">
+                      {weekValueCompetitions.map((cv) => {
+                        const checked = selectedCompValueIds.includes(cv.competitionId);
+                        return (
+                          <button
+                            key={cv.competitionId}
+                            type="button"
+                            onClick={() => toggleCompValueSelection(cv.competitionId)}
+                            className={`w-full rounded-xl px-3 py-2 text-right text-xs border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              checked
+                                ? 'bg-emerald-700/12 border-emerald-700/35 text-emerald-950'
+                                : 'bg-white/75 border-[#0b261d]/10 text-[#375549] hover:bg-white'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="font-extrabold block truncate">
+                                قيمة: {cv.valueTitle}
+                              </span>
+                              <span className="text-[11px] text-[#4a695c] block truncate">
+                                من خلال مسابقة: {cv.competitionTitle}
+                              </span>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold shrink-0 ${
+                                checked
+                                  ? 'bg-emerald-700 text-white'
+                                  : 'bg-[#0b261d]/8 text-[#4a695c]'
+                              }`}
+                            >
+                              {checked ? 'معتمد ✓' : 'اعتماد'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                  {currentCard.approved && (
+                    <button
+                      type="button"
+                      onClick={() => handleSavePartnershipCard(false)}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-500/12 text-rose-800 text-xs font-extrabold hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      إلغاء النشر (إخفاء عن أولياء الأمور)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleSavePartnershipCard(true)}
+                    className="min-h-[40px] px-5 py-2 rounded-xl bg-[#0b5d44] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 hover:bg-[#084c37] cursor-pointer"
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>
+                      {currentCard.approved
+                        ? 'حفظ التحديثات (منشورة ✓)'
+                        : 'اعتماد ونشر بطاقة الشراكة لأولياء الأمور'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Top Students & Absence Alerts + Admin Contact Status (5 cols) */}
+            <div className="lg:col-span-5 space-y-6">
+              <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-3">
+                <div className="flex items-center justify-between pb-3 border-b glass-divider">
+                  <h3 className="font-display font-bold text-lg text-[#0b261d]">
+                    أعلى ٥ طلاب في المجموعة
+                  </h3>
+                  <Star size={18} className="text-amber-500 fill-amber-400" />
+                </div>
+                <div className="divide-y divide-[#0b261d]/8">
+                  {topGroupStudents.map((st, idx) => (
+                    <div key={st.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-lg bg-emerald-700/10 text-emerald-900 font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSocialStudentId(st.id)}
+                          className="font-bold text-sm text-[#0b261d] hover:text-emerald-800 truncate cursor-pointer text-right"
+                        >
+                          {st.name}
+                        </button>
+                      </div>
+                      <span className="font-extrabold text-amber-700 tabular-nums shrink-0">
+                        {st.points} نقطة
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Weekly Tasks Assignment Card */}
+              <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b glass-divider">
+                  <div>
+                    <h3 className="font-display font-bold text-lg text-[#0b261d]">
+                      المهام الأسبوعية للطلاب
+                    </h3>
+                    <p className="text-xs text-[#4a695c]">
+                      تظهر في بوابة الطالب وولي الأمر فقط عند إضافتها هنا
+                    </p>
+                  </div>
+                  <ListChecks size={18} className="text-emerald-700" />
+                </div>
+
+                <form onSubmit={handleAddWeeklyTask} className="space-y-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    placeholder="عنوان المهمة الأسبوعية..."
+                    className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                  />
+                  <input
+                    type="text"
+                    value={taskDesc}
+                    onChange={(e) => setTaskDesc(e.target.value)}
+                    placeholder="وصف مختصر للمهمة (اختياري)"
+                    className="w-full glass-input rounded-xl px-3 py-2 text-xs text-[#0b261d]"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      aria-label="المستهدف"
+                      value={taskTargetStudentId}
+                      onChange={(e) => setTaskTargetStudentId(e.target.value)}
+                      className="col-span-2 glass-input rounded-xl px-2.5 py-2 text-xs font-bold text-[#0b261d]"
+                    >
+                      <option value="all">جميع طلاب المجموعة</option>
+                      {groupStudents.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      aria-label="نقاط المهمة"
+                      min={5}
+                      max={50}
+                      step={5}
+                      value={taskPoints}
+                      onChange={(e) => setTaskPoints(Number(e.target.value))}
+                      className="glass-input rounded-xl px-2 py-2 text-xs font-extrabold text-center tabular-nums text-[#0b261d]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full min-h-[40px] rounded-xl bg-[#0b5d44] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 hover:bg-[#084c37] cursor-pointer"
+                  >
+                    <Plus size={14} />
+                    <span>إضافة مهمة أسبوعية</span>
+                  </button>
+                </form>
+
+                {activeGroupTasks.length > 0 && (
+                  <div className="pt-2 border-t glass-divider divide-y divide-[#0b261d]/8">
+                    {activeGroupTasks.map((t) => (
+                      <div key={t.title} className="py-2 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <span className="font-bold text-[#0b261d] block truncate">{t.title}</span>
+                          <span className="text-[11px] text-[#5b7569] tabular-nums">
+                            +{t.points} نقطة · أنجزها {t.completedCount}/{t.assignedCount}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTaskAcrossGroup(t.title)}
+                          aria-label="حذف المهمة"
+                          className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1: Attendance, Week Switcher, Auto-Sink Absent, Clickable Name Profile & Points */}
+      {activeTab === 'attendance' && (
+        <div className="space-y-5">
+          {/* Week Switcher & Summary Bar */}
+          <section className="glass-emerald-focal rounded-3xl p-5 sm:p-6 text-white">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold text-amber-200">
+                    تحضير مجموعة {activeGroup.name}
+                  </span>
+                  <div className="inline-flex items-center gap-1 bg-white/15 border border-white/25 rounded-xl p-1">
+                    <button
+                      type="button"
+                      disabled={attendanceWeek <= 1}
+                      onClick={() => setAttendanceWeek((w) => Math.max(1, w - 1))}
+                      aria-label="الأسبوع السابق"
+                      className="w-7 h-7 rounded-lg hover:bg-white/20 disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                    <select
+                      aria-label="اختيار أسبوع التحضير"
+                      value={attendanceWeek}
+                      onChange={(e) => setAttendanceWeek(Number(e.target.value))}
+                      className="bg-transparent text-white text-xs font-extrabold px-2 focus:outline-none cursor-pointer tabular-nums"
+                    >
+                      {Array.from({ length: semesterWeeks }, (_, i) => i + 1).map((w) => (
+                        <option key={w} value={w} className="text-[#0b261d]">
+                          الأسبوع {w}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={attendanceWeek >= semesterWeeks}
+                      onClick={() => setAttendanceWeek((w) => Math.min(semesterWeeks, w + 1))}
+                      aria-label="الأسبوع التالي"
+                      className="w-7 h-7 rounded-lg hover:bg-white/20 disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs sm:text-sm text-emerald-50/95 pt-1 tabular-nums">
+                  <span>
+                    الطلاب: <strong className="text-white">{attendanceSummary.total}</strong>
+                  </span>
+                  <span>
+                    حاضر: <strong className="text-white">{attendanceSummary.present}</strong>
+                  </span>
+                  <span>
+                    متأخر: <strong className="text-amber-200">{attendanceSummary.late}</strong>
+                  </span>
+                  <span>
+                    غائب: <strong className="text-rose-200">{attendanceSummary.absent}</strong>
+                  </span>
+                  <span>
+                    غير مرصود: <strong className="text-emerald-200">{attendanceSummary.unmarked}</strong>
+                  </span>
+                </div>
+                <p className="text-[11px] font-bold text-amber-200/95 pt-0.5">
+                  النقاط التلقائية عند التحضير: حضور +١٥ نقطة · تأخر +١٠ نقاط · غياب -٥ نقاط
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={markAllPresent}
+                  className="min-h-[42px] px-4 py-2 rounded-2xl bg-white/15 border border-white/30 text-white text-xs sm:text-sm font-bold flex items-center gap-2 hover:bg-white/25 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Check size={16} />
+                  <span>تحضير الكل حاضراً</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openGroupPoints}
+                  className="min-h-[42px] px-4 py-2 rounded-2xl bg-amber-300 text-[#0b261d] text-xs sm:text-sm font-extrabold flex items-center gap-2 hover:bg-amber-200 transition-colors shadow-md cursor-pointer whitespace-nowrap"
+                >
+                  <Users size={16} />
+                  <span>نقاط جماعية للمجموعة</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Consecutive Absence Alert Panel (NO WhatsApp for Supervisor — Shows Admin Contact Status ✓) */}
+          {consecutiveAbsentStudents.length > 0 && (
+            <section className="rounded-3xl bg-rose-500/10 border border-rose-500/30 p-5 sm:p-6 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-rose-500/20">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                    <AlertTriangle size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-display font-extrabold text-base sm:text-lg text-rose-950">
+                      تنبيه غياب متتالي ({consecutiveAbsentStudents.length}{' '}
+                      {consecutiveAbsentStudents.length === 1 ? 'طالب' : 'طلاب'})
+                    </h3>
+                    <p className="text-xs text-rose-900/85">
+                      التواصل المباشر عبر واتساب يتم من خلال الإدارة، وتظهر هنا علامة تأكيد التواصل
+                      فور متابعة الإدارة مع ولي الأمر.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {consecutiveAbsentStudents.map(({ student, alerts }) => {
+                  const contactRec = getParentContactRecord(student.id, attendanceWeek);
+                  return (
+                    <div
+                      key={student.id}
+                      className="rounded-2xl bg-white/85 border border-rose-500/25 px-4 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setSocialStudentId(student.id)}
+                          className="font-bold text-sm text-[#0b261d] hover:text-emerald-800 truncate block cursor-pointer text-right"
+                        >
+                          {student.name}
+                        </button>
+                        <p className="text-xs font-bold text-rose-700 tabular-nums mt-0.5">
+                          غياب {alerts.consecutiveAbsences} لقاءات متتالية · {student.parentName}
+                        </p>
+                      </div>
+                      {contactRec ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-600/30 text-emerald-900 text-xs font-extrabold shrink-0">
+                          <CheckCircle2 size={14} className="text-emerald-700" />
+                          <span>تم التواصل ✓</span>
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-900 text-[11px] font-bold shrink-0">
+                          بانتظار تواصل الإدارة
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Student Roster */}
+          <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b glass-divider">
+              <div>
+                <h2 className="font-display font-bold text-xl text-[#0b261d]">
+                  كشف تحضير طلاب مجموعة {activeGroup.name} — الأسبوع {attendanceWeek}
+                </h2>
+                <p className="text-xs sm:text-sm text-[#4a695c] mt-0.5">
+                  انقر على اسم أي طالب لعرض ملفه وتعديل صورته أو رمزه السري وحالته الاجتماعية · ينزل
+                  الطلاب الغائبون تلقائياً لأسفل القائمة
+                </p>
+              </div>
+              <div className="relative min-w-[230px]">
+                <Search
+                  size={15}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#4a695c]"
+                />
+                <input
+                  type="search"
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder="بحث سريع عن طالب..."
+                  className="w-full glass-input rounded-xl pr-9 pl-3 py-2 text-sm text-[#0b261d]"
+                />
+              </div>
+            </div>
+
+            <div className="divide-y divide-[#0b261d]/8">
+              {filteredGroupStudents.map((student, index) => {
+                const weekStatus = getStudentWeekAttendance(attendanceWeek, student.id);
+                const alerts = evaluateStudentAttendanceAlerts(student, weekStatus);
+                const contactRec = getParentContactRecord(student.id, attendanceWeek);
+
+                return (
+                  <div
+                    key={student.id}
+                    className={`py-3.5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between transition-all ${
+                      weekStatus === 'absent'
+                        ? 'bg-rose-500/6 -mx-3 px-3 rounded-2xl opacity-90'
+                        : alerts.hasConsecutiveAbsenceAlert
+                        ? 'bg-rose-500/5 -mx-3 px-3 rounded-2xl'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      {student.photoDataUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setSocialStudentId(student.id)}
+                          className="w-9 h-9 rounded-xl overflow-hidden border border-white shadow-xs shrink-0 mt-0.5 cursor-pointer"
+                          title="عرض ملف الطالب"
+                        >
+                          <img
+                            src={student.photoDataUrl}
+                            alt={student.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ) : (
+                        <span className="w-8 h-8 rounded-lg bg-emerald-800/10 text-emerald-900 text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                          {index + 1}
+                        </span>
+                      )}
+
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSocialStudentId(student.id)}
+                            className="font-bold text-base text-[#0b261d] hover:text-emerald-800 hover:underline decoration-emerald-700/40 truncate cursor-pointer text-right"
+                            title="انقر لعرض ملف الطالب وتعديل الصورة والرمز السري والحالة الاجتماعية"
+                          >
+                            {student.name}
+                          </button>
+
+                          {alerts.hasConsecutiveAbsenceAlert && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold tabular-nums">
+                              <AlertTriangle size={11} />
+                              غياب {alerts.consecutiveAbsences} متتالية
+                            </span>
+                          )}
+
+                          {contactRec && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-600/15 border border-emerald-600/30 text-emerald-900 text-[11px] font-extrabold">
+                              <CheckCircle2 size={11} className="text-emerald-700" />
+                              تم التواصل ✓
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[#4a695c] mt-1 tabular-nums">
+                          <span>{student.grade}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>المقاس: {student.size}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            حضور سابق: {student.recordedSessionsAttended}/
+                            {student.recordedSessionsTotal}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-bold text-amber-700 inline-flex items-center gap-1">
+                            <Star size={12} className="fill-amber-500 text-amber-500" />
+                            {student.points} نقطة
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={() => setSocialStudentId(student.id)}
+                            dir="ltr"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-700/10 text-emerald-900 font-extrabold hover:bg-emerald-700/20 cursor-pointer"
+                            title="انقر لتعديل الرقم السري للطالب"
+                          >
+                            <KeyRound size={11} />
+                            {student.pinCode}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 xl:justify-end">
+                      {renderAttendanceBtn(student.id, weekStatus, 'present', 'حاضر (+١٥)', UserCheck)}
+                      {renderAttendanceBtn(student.id, weekStatus, 'late', 'متأخر (+١٠)', Clock)}
+                      {renderAttendanceBtn(student.id, weekStatus, 'absent', 'غائب (-٥)', UserMinus)}
+                      <button
+                        type="button"
+                        onClick={() => openSinglePoints(student.id)}
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/18 border border-amber-600/25 text-amber-950 text-xs font-extrabold flex items-center gap-1 hover:bg-amber-500/28 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus size={14} />
+                        <span>نقاط</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: Interactive Weekly Schedule Builder (with Approval & Program Evaluation!) */}
+      {activeTab === 'schedule' && (
+        <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b glass-divider">
+            <div>
+              <h2 className="font-display font-bold text-xl text-[#0b261d]">
+                الجدول الأسبوعي لمجموعة {activeGroup.name} — الأسبوع {activeWeek}
+              </h2>
+              <p className="text-sm text-[#4a695c] mt-0.5">
+                انقر على أي فترة لتعديل البرنامج، وبعد اعتماد الجدول الأسبوعي يظهر مباشرة في بوابة أولياء الأمور.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => toggleScheduleApproval(activeWeek, groupId)}
+                className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                  isScheduleApproved(activeWeek, groupId)
+                    ? 'bg-emerald-700 text-white border-emerald-800'
+                    : 'bg-amber-500/15 text-amber-950 border-amber-600/35 hover:bg-amber-500/25'
+                }`}
+              >
+                <CheckCircle2 size={15} />
+                <span>
+                  {isScheduleApproved(activeWeek, groupId)
+                    ? 'الجدول معتمد ويظهر لولي الأمر ✓'
+                    : 'اعتماد الجدول الأسبوعي لولي الأمر'}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+                {Array.from({ length: semesterWeeks }, (_, i) => i + 1).map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setActiveWeek(w)}
+                    className={`h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                      activeWeek === w
+                        ? 'bg-[#0b5d44] text-white'
+                        : 'bg-white/60 text-[#28473b] border border-white/80 hover:bg-white'
+                    }`}
+                  >
+                    الأسبوع {w}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {timeSlots.map((slot) => {
+              if (slot.isFixed) {
+                return (
+                  <div
+                    key={slot.id}
+                    className="rounded-2xl bg-cyan-500/14 border border-cyan-600/25 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="font-display font-extrabold text-sm text-cyan-950 tabular-nums whitespace-nowrap">
+                        {slot.from} – {slot.to}
+                      </span>
+                      <span aria-hidden="true" className="text-cyan-700/50">
+                        ·
+                      </span>
+                      <span className="font-display font-bold text-base text-cyan-950 inline-flex items-center gap-2">
+                        <Lock size={15} className="text-cyan-800" />
+                        {slot.fixedLabel}
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-cyan-900">فترة ثابتة للجميع</span>
+                  </div>
+                );
+              }
+
+              const key = `${activeWeek}:${groupId}:${slot.id}`;
+              const entry = scheduleGrid[key];
+              const style = entry ? SLOT_STYLE[entry.type] : null;
+              const slotEvals = entry
+                ? programEvaluations.filter(
+                    (ev) =>
+                      ev.weekNumber === activeWeek &&
+                      ev.groupId === groupId &&
+                      ev.slotId === slot.id
+                  )
+                : [];
+              const mySupEval = slotEvals.find((ev) => ev.evaluatorRole === 'supervisor');
+
+              return (
+                <div
+                  key={slot.id}
+                  onClick={() => setSelectedSlot(slot)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedSlot(slot);
+                    }
+                  }}
+                  className={`w-full text-right rounded-2xl border px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all cursor-pointer ${
+                    entry && style
+                      ? style.tone
+                      : 'bg-white/55 border-dashed border-emerald-900/20 hover:bg-white/85 hover:border-emerald-600/50'
+                  }`}
+                >
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div className="font-display font-extrabold text-sm text-[#0b261d] tabular-nums whitespace-nowrap bg-white/70 px-3 py-1.5 rounded-xl border border-white">
+                      {slot.from} – {slot.to}
+                    </div>
+                    {entry && style ? (
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold opacity-80">{style.label}</span>
+                          {entry.fieldId && (
+                            <span className="px-2 py-0.5 rounded-md bg-white/80 text-[11px] font-extrabold text-emerald-950">
+                              {entry.fieldId === 'field1' ? 'ملعب ١' : 'ملعب ٢'}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-display font-bold text-base sm:text-lg block truncate">
+                          {entry.title}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-sm font-bold text-[#4a695c]">
+                        فترة فارغة — اضغط لتحديد برنامج (قيمي / رياضي / مسابقة ثقافية أو رياضية / مهاري)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {entry && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEvalTarget({ slot, entry });
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                          mySupEval
+                            ? 'bg-amber-400/30 border-amber-600/40 text-amber-950'
+                            : 'bg-white/85 border-emerald-900/15 text-[#0b261d] hover:bg-white'
+                        }`}
+                      >
+                        <Star
+                          size={13}
+                          className={
+                            mySupEval ? 'fill-amber-500 text-amber-600' : 'text-amber-600'
+                          }
+                        />
+                        <span>
+                          {mySupEval
+                            ? `إعداد ${mySupEval.prepQualityRating} · تنفيذ ${mySupEval.executionRating}`
+                            : 'تقييم البرنامج'}
+                        </span>
+                      </button>
+                    )}
+
+                    <span className="text-xs font-extrabold whitespace-nowrap underline decoration-dotted">
+                      {entry ? 'تعديل' : '+ اختيار البرنامج'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 3: Official Semester Educational Bag Distribution (with Program Name field) */}
+      {activeTab === 'curriculum' && (
+        <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b glass-divider">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold mb-1">
+                <span className={planStatusBadge.tone}>{planStatusBadge.text}</span>
+                <span aria-hidden="true" className="text-[#4a695c]">
+                  ·
+                </span>
+                <span className="text-emerald-800 tabular-nums">
+                  تم توزيع {assignedGoalsCount} من {groupFamilyGoals.length} هدفاً
+                </span>
+              </div>
+              <h2 className="font-display font-bold text-xl text-[#0b261d]">
+                الحقيبة التربوية الرسمية — {familyLabel}
+              </h2>
+              <p className="text-sm text-[#4a695c] mt-0.5">
+                لكل هدف في حقيبة المجموعة: اكتب اسم البرنامج المقترح، واختر طريقة التقديم، ثم
+                الأسبوع، وملاحظاتك الاختيارية ثم ارفع الخطة للاعتماد.
+              </p>
+              {groupPlan?.adminComment && (
+                <p className="text-xs font-bold text-rose-800 mt-2">
+                  ملاحظة الإدارة: {groupPlan.adminComment}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+              <button
+                type="button"
+                onClick={() => setShowExtraGoalForm((v) => !v)}
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl glass-control text-[#0b261d] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Plus size={16} className="text-emerald-700" />
+                <span>إضافة هدف إضافي للمجموعة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => submitGroupPlanForApproval(groupId, supervisorDisplayName)}
+                className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#0b5d44] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 hover:bg-[#084c37] shadow-md cursor-pointer whitespace-nowrap"
+              >
+                <CheckCircle2 size={17} />
+                <span>رفع الخطة لاعتماد الإدارة</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Add Extra Goal Beyond Official Plan */}
+          {showExtraGoalForm && (
+            <form
+              onSubmit={handleAddExtraGoal}
+              className="rounded-2xl bg-emerald-600/8 border border-emerald-700/25 p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display font-bold text-sm sm:text-base text-emerald-950">
+                  إضافة هدف تربوي إضافي خاص بمجموعة {activeGroup.name}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowExtraGoalForm(false)}
+                  className="text-xs font-bold text-[#4a695c] hover:text-[#0b261d] cursor-pointer"
+                >
+                  إغلاق
+                </button>
+              </div>
+              <p className="text-xs text-[#375549]">
+                يتيح للمجموعة إضافة أهداف إضافية بجانب الخطة التربوية الرسمية وتوزيعها على الأسابيع.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <input
+                  type="text"
+                  value={extraGoalDomain}
+                  onChange={(e) => setExtraGoalDomain(e.target.value)}
+                  placeholder="المجال (مثال: الأخلاقي، الإيماني...)"
+                  className="md:col-span-3 glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                />
+                <input
+                  type="text"
+                  value={extraGoalStandard}
+                  onChange={(e) => setExtraGoalStandard(e.target.value)}
+                  placeholder="المعيار أو المحور (اختياري)"
+                  className="md:col-span-3 glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                />
+                <input
+                  type="text"
+                  required
+                  value={extraGoalTitle}
+                  onChange={(e) => setExtraGoalTitle(e.target.value)}
+                  placeholder="نص الهدف الإضافي المطلوب تحقيقه..."
+                  className="md:col-span-4 glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                />
+                <button
+                  type="submit"
+                  className="md:col-span-2 min-h-[40px] rounded-xl bg-[#0b5d44] text-white text-xs sm:text-sm font-bold hover:bg-[#084c37] cursor-pointer"
+                >
+                  إضافة الهدف
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Filters Row */}
+          <div className="space-y-3">
+            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search
+                  size={15}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#4a695c]"
+                />
+                <input
+                  type="search"
+                  value={goalSearch}
+                  onChange={(e) => setGoalSearch(e.target.value)}
+                  placeholder="ابحث في الأهداف أو المعايير..."
+                  className="w-full glass-input rounded-xl pr-9 pl-3 py-2 text-sm text-[#0b261d]"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-white/55 border border-white/80 self-start">
+                {(
+                  [
+                    { id: 'all', label: `الكل (${groupFamilyGoals.length})` },
+                    { id: 'assigned', label: `موزّع (${assignedGoalsCount})` },
+                    {
+                      id: 'unassigned',
+                      label: `غير موزّع (${groupFamilyGoals.length - assignedGoalsCount})`,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setGoalAssignFilter(item.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer tabular-nums ${
+                      goalAssignFilter === item.id
+                        ? 'bg-[#0b5d44] text-white'
+                        : 'text-[#375549] hover:text-[#0b261d]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {goalDomains.map((dom) => (
+                <button
+                  key={dom}
+                  type="button"
+                  onClick={() => setGoalDomainFilter(dom)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer border transition-colors ${
+                    goalDomainFilter === dom
+                      ? 'bg-emerald-800 text-white border-emerald-900'
+                      : 'bg-white/60 text-[#28473b] border-white/80 hover:bg-white'
+                  }`}
+                >
+                  {dom}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Official Goals Cards */}
+          <div className="space-y-3.5">
+            {filteredFamilyGoals.map((goal, idx) => {
+              const assignment = groupPlan?.assignments?.[goal.id] ?? {
+                programName: '',
+                deliveryMethod: '',
+                weekNumber: null,
+                notes: '',
+              };
+              const isExpanded = expandedGoalId === goal.id;
+              const isAssigned =
+                assignment.weekNumber !== null && assignment.weekNumber !== undefined;
+
+              return (
+                <div
+                  key={goal.id}
+                  className={`rounded-2xl border p-4 sm:p-5 space-y-4 transition-colors ${
+                    isAssigned
+                      ? 'bg-white/75 border-emerald-700/25 shadow-xs'
+                      : 'bg-white/50 border-white/85'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums ${
+                          isAssigned
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-emerald-800/10 text-emerald-900'
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-700/10 text-emerald-900">
+                            المجال {goal.domain}
+                          </span>
+                          {goal.customGroupId === groupId && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500/18 text-amber-950">
+                              هدف إضافي للمجموعة
+                            </span>
+                          )}
+                          <span className="text-[#4a695c]">{goal.standard}</span>
+                        </div>
+                        <h3 className="font-display font-extrabold text-base text-[#0b261d] leading-snug">
+                          {goal.title}
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 self-start">
+                      {goal.customGroupId === groupId && (
+                        <button
+                          type="button"
+                          onClick={() => deleteCurriculumGoal(goal.id)}
+                          aria-label="حذف الهدف الإضافي"
+                          className="p-2 rounded-xl text-rose-700 hover:bg-rose-500/12 cursor-pointer"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                      {goal.indicators.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedGoalId(isExpanded ? null : goal.id)}
+                          className="glass-control px-3 py-1.5 rounded-xl text-xs font-bold text-[#28473b] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>المؤشرات ({goal.indicators.length})</span>
+                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && goal.indicators.length > 0 && (
+                    <div className="rounded-xl bg-emerald-800/6 border border-emerald-800/12 p-3.5 space-y-1.5">
+                      <span className="text-[11px] font-extrabold text-emerald-900 block">
+                        المؤشرات التربوية للهدف:
+                      </span>
+                      <ul className="space-y-1 text-xs text-[#28473b] list-disc list-inside leading-relaxed">
+                        {goal.indicators.map((ind, i) => (
+                          <li key={i}>{ind}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Controls: 1) اسم البرنامج  2) طريقة التقديم  3) الأسبوع  4) ملاحظات اختيارية */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t glass-divider">
+                    <div className="md:col-span-3 space-y-1">
+                      <label
+                        htmlFor={`prog-${goal.id}`}
+                        className="block text-[11px] font-bold text-[#375549]"
+                      >
+                        ١. اسم البرنامج
+                      </label>
+                      <input
+                        id={`prog-${goal.id}`}
+                        type="text"
+                        value={assignment.programName ?? ''}
+                        onChange={(e) =>
+                          updateGoalAssignment(groupId, goal.id, {
+                            programName: e.target.value,
+                          })
+                        }
+                        placeholder="اسم البرنامج التربوي..."
+                        className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0b261d]"
+                      />
+                    </div>
+
+                    <div className="md:col-span-3 space-y-1">
+                      <label
+                        htmlFor={`method-${goal.id}`}
+                        className="block text-[11px] font-bold text-[#375549]"
+                      >
+                        ٢. طريقة التقديم
+                      </label>
+                      <select
+                        id={`method-${goal.id}`}
+                        value={assignment.deliveryMethod}
+                        onChange={(e) =>
+                          updateGoalAssignment(groupId, goal.id, {
+                            deliveryMethod: e.target.value,
+                          })
+                        }
+                        className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0b261d]"
+                      >
+                        <option value="">— اختر طريقة التقديم —</option>
+                        {DELIVERY_METHODS.map((method) => (
+                          <option key={method} value={method}>
+                            {method}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-2 space-y-1">
+                      <label
+                        htmlFor={`week-${goal.id}`}
+                        className="block text-[11px] font-bold text-[#375549]"
+                      >
+                        ٣. الأسبوع
+                      </label>
+                      <select
+                        id={`week-${goal.id}`}
+                        value={assignment.weekNumber ?? ''}
+                        onChange={(e) =>
+                          updateGoalAssignment(groupId, goal.id, {
+                            weekNumber: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                        className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0b261d] tabular-nums"
+                      >
+                        <option value="">— غير محدد —</option>
+                        {Array.from({ length: semesterWeeks }, (_, i) => i + 1).map((w) => (
+                          <option key={w} value={w}>
+                            الأسبوع {w}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-4 space-y-1">
+                      <label
+                        htmlFor={`note-${goal.id}`}
+                        className="block text-[11px] font-bold text-[#375549]"
+                      >
+                        ٤. ملاحظات اختيارية
+                      </label>
+                      <input
+                        id={`note-${goal.id}`}
+                        type="text"
+                        value={assignment.notes}
+                        onChange={(e) =>
+                          updateGoalAssignment(groupId, goal.id, {
+                            notes: e.target.value,
+                          })
+                        }
+                        placeholder="مثال: تجهيز عرض فيديو أو أوراق عمل..."
+                        className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {filteredFamilyGoals.length === 0 && (
+              <div className="rounded-2xl bg-white/55 border border-white/80 p-8 text-center text-sm font-bold text-[#4a695c]">
+                لا توجد أهداف مطابقة لخيارات التصفية الحالية.
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 4: Interactive Student Programs Builder */}
+      {activeTab === 'programs' && (
+        <SupervisorProgramsTab groupId={groupId} supervisorName={supervisorDisplayName} />
+      )}
+
+      {/* TAB 4.5: Trip Planning & Budget Sheet (إقامة رحلة) */}
+      {activeTab === 'trips' && <SupervisorTripsTab groupId={groupId} />}
+
+      {/* TAB 5: Invoices (Smart Photo Scan) & Support Services Requests */}
+      {activeTab === 'finance_support' && (
+        <SupervisorFinanceAndSupportTab
+          groupId={groupId}
+          supervisorName={supervisorDisplayName}
+        />
+      )}
+
+      {/* TAB 6: Emergency Zero-Prep Supervisor Educational Toolkit (5 Stories + 5 Games + 5 Discussions) */}
+      {activeTab === 'toolkit' && (
+        <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b glass-divider">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-emerald-800 mb-1">
+                <span>حقيبة الأزمات والبدائل السريعة · بدون أدوات أو إعداد مسبق</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">
+                  تم التنفيذ: {completedToolkitIds.length} من {TOOLKIT_ITEMS.length}
+                </span>
+              </div>
+              <h2 className="font-display font-bold text-xl text-[#0b261d]">
+                حقيبة المشرف التربوية
+              </h2>
+              <p className="text-sm text-[#4a695c] mt-0.5">
+                ٥ قصص تربوية، ٥ ألعاب تربوية، و٥ نقاشات جاهزة للتقديم الفوري وقت الأزمات بلا أدوات
+              </p>
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-white/50 border border-white/75 overflow-x-auto max-w-full">
+              {(['الكل', 'قصص تربوية', 'ألعاب تربوية', 'نقاشات تربوية'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setToolkitFilter(cat)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                    toolkitFilter === cat
+                      ? 'bg-[#0b5d44] text-white'
+                      : 'text-[#375549] hover:text-[#0b261d]'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredToolkit.map((item) => {
+              const Icon =
+                item.category === 'ألعاب تربوية'
+                  ? Gamepad2
+                  : item.category === 'قصص تربوية'
+                  ? BookOpen
+                  : MessageCircle;
+              const isDone = completedToolkitIds.includes(item.id);
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition-colors ${
+                    isDone
+                      ? 'bg-emerald-600/8 border-emerald-700/25'
+                      : 'bg-white/65 border-white/90'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div
+                      className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 mt-0.5 ${
+                        isDone
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-emerald-700/10 text-emerald-800'
+                      }`}
+                    >
+                      <Icon size={20} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#4a695c]">
+                        <span className="font-bold text-emerald-800">{item.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>قيمة {item.valueTag}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.duration}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-bold text-amber-800">بدون أدوات</span>
+                      </div>
+                      <h4 className="font-bold text-base text-[#0b261d] mt-1">{item.title}</h4>
+                      <p className="text-xs sm:text-sm text-[#4a695c] mt-1 leading-relaxed">
+                        {item.summary}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t glass-divider flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleToolkitCompleted(groupId, item.id)}
+                      className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                        isDone
+                          ? 'bg-emerald-700 text-white border-emerald-800'
+                          : 'bg-white text-[#28473b] border-[#0b261d]/15 hover:bg-emerald-50'
+                      }`}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{isDone ? 'تم التنفيذ ✓' : 'تحديد كمنفّذ'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedToolkit(item)}
+                      className="min-h-[38px] px-4 py-1.5 rounded-xl glass-control text-xs font-bold text-[#0b261d] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      عرض خطوات التقديم
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 7 (SEPARATE): Structured Pedagogical Notes & Parent Messages */}
+      {activeTab === 'notes_messages' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          {/* Structured Pedagogical Notes (7 cols) */}
+          <section className="lg:col-span-7 glass-panel rounded-3xl p-5 sm:p-7 space-y-5">
+            <div className="flex items-center justify-between pb-4 border-b glass-divider">
+              <div>
+                <h2 className="font-display font-bold text-xl text-[#0b261d]">
+                  الملاحظات التربوية وخطط التطوير والعلاج
+                </h2>
+                <p className="text-xs sm:text-sm text-[#4a695c] mt-0.5">
+                  اختر الطالب وحدّد صفاته الإيجابية (أخضر) أو السلبية (أحمر) ثم دوّن طريقة العلاج أو التطوير
+                </p>
+              </div>
+              <MessageSquarePlus size={20} className="text-emerald-700 shrink-0" />
+            </div>
+
+            <form onSubmit={handleSaveNote} className="space-y-4">
+              {/* Student Picker */}
+              <div>
+                <label htmlFor="note-student-select" className="block text-xs font-bold text-[#375549] mb-1.5">
+                  اختر الطالب
+                </label>
+                <select
+                  id="note-student-select"
+                  value={effectiveNoteStudentId}
+                  onChange={(e) => setNoteStudentId(e.target.value)}
+                  className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b261d]"
+                >
+                  {groupStudents.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.grade})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 5 Positive Traits (Emerald Green) + غير ذلك */}
+              <div className="rounded-2xl bg-emerald-600/6 border border-emerald-700/20 p-4 space-y-2.5">
+                <span className="text-xs font-extrabold text-emerald-900 block">
+                  صفات جيدة (تظهر باللون الأخضر):
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {POSITIVE_TRAIT_OPTIONS.map((trait) => {
+                    const active = selectedPositiveTraits.includes(trait);
+                    return (
+                      <button
+                        key={trait}
+                        type="button"
+                        onClick={() => togglePositiveTrait(trait)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                            : 'bg-white/85 text-emerald-900 border-emerald-700/25 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {active ? `✓ ${trait}` : trait}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomPositive((v) => !v)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      showCustomPositive
+                        ? 'bg-emerald-700 text-white border-emerald-800'
+                        : 'bg-white/85 text-emerald-900 border-dashed border-emerald-700/40 hover:bg-emerald-50'
+                    }`}
+                  >
+                    + غير ذلك
+                  </button>
+                </div>
+                {showCustomPositive && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={customPositiveInput}
+                      onChange={(e) => setCustomPositiveInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addCustomPositiveTrait();
+                        }
+                      }}
+                      placeholder="اكتب صفة جيدة أخرى واضغط إضافة..."
+                      className="flex-1 glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-emerald-950"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomPositiveTrait}
+                      className="px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 cursor-pointer shrink-0"
+                    >
+                      إضافة
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 5 Negative Traits (Rose Red) + غير ذلك */}
+              <div className="rounded-2xl bg-rose-600/6 border border-rose-700/20 p-4 space-y-2.5">
+                <span className="text-xs font-extrabold text-rose-900 block">
+                  صفات تحتاج علاجاً أو توجيهاً (تظهر باللون الأحمر):
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {NEGATIVE_TRAIT_OPTIONS.map((trait) => {
+                    const active = selectedNegativeTraits.includes(trait);
+                    return (
+                      <button
+                        key={trait}
+                        type="button"
+                        onClick={() => toggleNegativeTrait(trait)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-rose-700 text-white border-rose-800 shadow-xs'
+                            : 'bg-white/85 text-rose-900 border-rose-700/25 hover:bg-rose-50'
+                        }`}
+                      >
+                        {active ? `✓ ${trait}` : trait}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomNegative((v) => !v)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      showCustomNegative
+                        ? 'bg-rose-700 text-white border-rose-800'
+                        : 'bg-white/85 text-rose-900 border-dashed border-rose-700/40 hover:bg-rose-50'
+                    }`}
+                  >
+                    + غير ذلك
+                  </button>
+                </div>
+                {showCustomNegative && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={customNegativeInput}
+                      onChange={(e) => setCustomNegativeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addCustomNegativeTrait();
+                        }
+                      }}
+                      placeholder="اكتب صفة سلبية أخرى واضغط إضافة..."
+                      className="flex-1 glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-rose-950"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomNegativeTrait}
+                      className="px-3 py-2 rounded-xl bg-rose-700 text-white text-xs font-bold hover:bg-rose-800 cursor-pointer shrink-0"
+                    >
+                      إضافة
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Dynamic Per-Trait Development / Treatment Plan Lines (Appear instantly on selection!) */}
+              {(selectedPositiveTraits.length > 0 || selectedNegativeTraits.length > 0) && (
+                <div className="rounded-2xl bg-white/75 border border-[#0b261d]/12 p-4 space-y-3">
+                  <span className="text-xs font-extrabold text-[#0b261d] block">
+                    خطط التطوير والعلاج للصفات المختارة:
+                  </span>
+                  <div className="space-y-3">
+                    {selectedPositiveTraits.map((trait) => {
+                      const key = `pos:${trait}`;
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-xl bg-emerald-600/8 border border-emerald-700/20 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-emerald-700 text-white text-xs font-extrabold">
+                              {trait}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => togglePositiveTrait(trait)}
+                              className="text-[11px] font-bold text-[#5b7569] hover:text-rose-700 cursor-pointer"
+                            >
+                              إزالة
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={traitPlanDrafts[key] ?? ''}
+                            onChange={(e) =>
+                              setTraitPlanDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            placeholder={`طريقة التطوير لصفة «${trait}»...`}
+                            className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                          />
+                        </div>
+                      );
+                    })}
+
+                    {selectedNegativeTraits.map((trait) => {
+                      const key = `neg:${trait}`;
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-xl bg-rose-600/8 border border-rose-700/20 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-rose-700 text-white text-xs font-extrabold">
+                              {trait}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleNegativeTrait(trait)}
+                              className="text-[11px] font-bold text-[#5b7569] hover:text-rose-700 cursor-pointer"
+                            >
+                              إزالة
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={traitPlanDrafts[key] ?? ''}
+                            onChange={(e) =>
+                              setTraitPlanDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            placeholder={`طريقة العلاج لصفة «${trait}»...`}
+                            className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Optional additional note (NO إشادة / متابعة / توجيه تربوي categories) */}
+              <div>
+                <input
+                  type="text"
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  placeholder="ملاحظة إضافية عامة (اختياري)..."
+                  className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-[#0b261d]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full min-h-[44px] rounded-2xl bg-[#0b5d44] text-white text-sm font-extrabold flex items-center justify-center gap-2 hover:bg-[#084c37] cursor-pointer shadow-sm"
+              >
+                <Send size={15} />
+                <span>حفظ الملاحظة التربوية وخطط التطوير والعلاج</span>
+              </button>
+            </form>
+
+            {/* Saved Notes List with Interactive Per-Trait Completed Toggle */}
+            <div className="pt-4 border-t glass-divider space-y-3">
+              <h3 className="font-bold text-sm text-[#0b261d]">
+                سجل الملاحظات التربوية لمجموعة {activeGroup.name} ({groupNotes.length})
+              </h3>
+              {groupNotes.length === 0 ? (
+                <p className="text-xs text-[#5b7569] py-4 text-center">
+                  لا توجد ملاحظات مسجلة لهذه المجموعة بعد.
+                </p>
+              ) : (
+                <div className="space-y-3 max-h-[520px] overflow-y-auto pl-1">
+                  {groupNotes.map((n) => {
+                    const st = students.find((s) => s.id === n.studentId);
+                    const hasPerTraitPlans = Boolean(n.traitPlans && n.traitPlans.length > 0);
+                    return (
+                      <div
+                        key={n.id}
+                        className="rounded-2xl bg-white/70 border border-white/90 p-4 space-y-2.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold text-sm text-[#0b261d]">
+                            {st?.name ?? 'طالب'}
+                          </span>
+                          <span className="text-[11px] text-[#5b7569]">
+                            {n.author} · {n.dateLabel}
+                          </span>
+                        </div>
+
+                        {hasPerTraitPlans ? (
+                          <div className="space-y-2">
+                            {n.traitPlans!.map((tp, idx) => (
+                              <div
+                                key={`${n.id}-tp-${idx}`}
+                                className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                                  tp.kind === 'positive'
+                                    ? 'bg-emerald-600/8 border-emerald-700/20'
+                                    : 'bg-rose-600/8 border-rose-700/20'
+                                }`}
+                              >
+                                <div className="space-y-1 min-w-0">
+                                  <span
+                                    className={`inline-block px-2.5 py-0.5 rounded-lg font-extrabold ${
+                                      tp.kind === 'positive'
+                                        ? 'bg-emerald-700 text-white'
+                                        : 'bg-rose-700 text-white'
+                                    }`}
+                                  >
+                                    {tp.trait}
+                                  </span>
+                                  {tp.plan && (
+                                    <p className="text-[#0b261d] leading-relaxed">
+                                      <strong className="text-[#375549]">
+                                        {tp.kind === 'positive' ? 'طريقة التطوير: ' : 'طريقة العلاج: '}
+                                      </strong>
+                                      {tp.plan}
+                                    </p>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleNoteTraitCompleted(n.id, idx)}
+                                  className={`min-h-[34px] px-3 py-1 rounded-xl font-extrabold inline-flex items-center gap-1.5 border shrink-0 self-start sm:self-center cursor-pointer transition-colors ${
+                                    tp.completed
+                                      ? 'bg-emerald-700 text-white border-emerald-800'
+                                      : 'bg-white/90 text-[#375549] border-[#0b261d]/15 hover:bg-amber-50'
+                                  }`}
+                                >
+                                  <CheckCircle2 size={14} />
+                                  <span>{tp.completed ? 'تمت ✓' : 'لم تتم بعد'}</span>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <>
+                            {((n.positiveTraits && n.positiveTraits.length > 0) ||
+                              (n.negativeTraits && n.negativeTraits.length > 0)) && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {n.positiveTraits?.map((t) => (
+                                  <span
+                                    key={`pos-${t}`}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600/14 border border-emerald-700/25 text-emerald-900 font-bold"
+                                  >
+                                    {t}
+                                  </span>
+                                ))}
+                                {n.negativeTraits?.map((t) => (
+                                  <span
+                                    key={`neg-${t}`}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600/14 border border-rose-700/25 text-rose-900 font-bold"
+                                  >
+                                    {t}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {n.treatmentPlan && (
+                              <div className="rounded-xl bg-white/85 border border-[#0b261d]/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div className="min-w-0">
+                                  <span className="font-extrabold text-[#375549] block mb-0.5">
+                                    طريقة العلاج / التطوير:
+                                  </span>
+                                  <p className="text-[#0b261d] leading-relaxed">{n.treatmentPlan}</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleNoteTreatmentCompleted(n.id)}
+                                  className={`min-h-[36px] px-3 py-1.5 rounded-xl font-extrabold inline-flex items-center gap-1.5 border shrink-0 self-start sm:self-center cursor-pointer transition-colors ${
+                                    n.treatmentCompleted
+                                      ? 'bg-emerald-700 text-white border-emerald-800'
+                                      : 'bg-amber-500/15 text-amber-950 border-amber-600/30 hover:bg-amber-500/25'
+                                  }`}
+                                >
+                                  <CheckCircle2 size={14} />
+                                  <span>{n.treatmentCompleted ? 'تمت ✓' : 'لم تتم بعد'}</span>
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
+
+                        {n.content && (
+                          <p className="text-sm text-[#28473b] leading-relaxed">{n.content}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Parent Messages Panel (5 cols) */}
+          <section className="lg:col-span-5 glass-panel rounded-3xl p-5 sm:p-7 space-y-4">
+            <div className="flex items-center justify-between pb-4 border-b glass-divider">
+              <div>
+                <h2 className="font-display font-bold text-xl text-[#0b261d]">
+                  رسائل أولياء أمور {activeGroup.name}
+                </h2>
+                <p className="text-xs text-[#4a695c] mt-0.5">
+                  استعرض رسائل أولياء الأمور الواردة لمجموعتك والرد المباشر عليها
+                </p>
+              </div>
+              <MessageCircle size={20} className="text-emerald-700 shrink-0" />
+            </div>
+
+            {groupParentMessages.length === 0 ? (
+              <p className="text-sm text-[#5b7569] py-8 text-center">
+                لا توجد رسائل واردة من أولياء أمور هذه المجموعة حالياً.
+              </p>
+            ) : (
+              <div className="space-y-3.5 max-h-[680px] overflow-y-auto pl-1">
+                {groupParentMessages.map((msg) => {
+                  const st = students.find((s) => s.id === msg.studentId);
+                  const draft = replyDrafts[msg.id] ?? '';
+                  return (
+                    <div
+                      key={msg.id}
+                      className="rounded-2xl bg-white/70 border border-white/90 p-4 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[#4a695c]">
+                        <div>
+                          <span className="font-extrabold text-sm text-[#0b261d] block">
+                            {msg.parentName}
+                          </span>
+                          {st && (
+                            <span className="text-[11px] font-bold text-emerald-800">
+                              ولي أمر الطالب: {st.name}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] shrink-0">{msg.timestamp}</span>
+                      </div>
+
+                      <p className="text-sm text-[#0b261d] leading-relaxed bg-white/80 rounded-xl p-3 border border-[#0b261d]/8">
+                        {msg.text}
+                      </p>
+
+                      {msg.reply && (
+                        <div className="rounded-xl bg-emerald-600/10 border border-emerald-700/20 p-3 text-emerald-950">
+                          <span className="font-extrabold block mb-0.5">الرد المسجّل:</span>
+                          <p className="leading-relaxed">{msg.reply}</p>
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!draft.trim()) return;
+                          replyParentMessage(msg.id, draft);
+                          setReplyDrafts((prev) => ({ ...prev, [msg.id]: '' }));
+                        }}
+                        className="flex items-center gap-2 pt-1"
+                      >
+                        <input
+                          type="text"
+                          value={draft}
+                          onChange={(e) =>
+                            setReplyDrafts((prev) => ({ ...prev, [msg.id]: e.target.value }))
+                          }
+                          placeholder={msg.reply ? 'تحديث الرد...' : 'اكتب ردك لولي الأمر...'}
+                          className="flex-1 glass-input rounded-xl px-3 py-2 text-xs text-[#0b261d]"
+                        />
+                        <button
+                          type="submit"
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0b5d44] text-white font-bold hover:bg-[#084c37] cursor-pointer shrink-0"
+                        >
+                          إرسال
+                        </button>
+                      </form>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Schedule Slot Selection Modal */}
+      <ScheduleSlotModal
+        open={Boolean(selectedSlot)}
+        weekNumber={activeWeek}
+        groupId={groupId}
+        slot={selectedSlot}
+        existingEntry={
+          selectedSlot ? scheduleGrid[`${activeWeek}:${groupId}:${selectedSlot.id}`] : undefined
+        }
+        onClose={() => setSelectedSlot(null)}
+      />
+
+      {/* Program Evaluation Modal (Supervisor) */}
+      <ProgramEvaluationModal
+        open={Boolean(evalTarget)}
+        weekNumber={activeWeek}
+        groupId={groupId}
+        slot={evalTarget?.slot ?? null}
+        entry={evalTarget?.entry ?? null}
+        evaluatorRole="supervisor"
+        onClose={() => setEvalTarget(null)}
+      />
+
+      {/* Dynamic Award / Deduct Points Modal (Single or Multi-Student Group Selection) */}
+      {pointsModal.open && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0b261d]/30 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPointsModal({ open: false, mode: 'single' })}
+        >
+          <div
+            className="glass-modal rounded-3xl max-w-lg w-full p-6 sm:p-7 space-y-5 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-amber-700">
+                  {pointsModal.mode === 'group'
+                    ? 'نقاط جماعية لمجموعة محددة من الطلاب'
+                    : 'إضافة أو خصم نقاط للطالب'}
+                </p>
+                <h3 className="font-display font-bold text-xl text-[#0b261d] mt-0.5">
+                  {pointsModal.mode === 'group'
+                    ? `مجموعة ${activeGroup.name}`
+                    : students.find((s) => s.id === pointsModal.studentId)?.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPointsModal({ open: false, mode: 'single' })}
+                aria-label="إغلاق"
+                className="w-9 h-9 rounded-xl glass-control flex items-center justify-center cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCommitPoints} className="space-y-4">
+              {/* Multi-Student Selector when in Group Mode */}
+              {pointsModal.mode === 'group' && (
+                <div className="rounded-2xl bg-white/70 border border-[#0b261d]/10 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#0b261d] tabular-nums">
+                      الطلاب المحددون: {selectedGroupPointIds.length} من {groupStudents.length}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGroupPointIds(presentTodayStudentIds)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-700/12 text-emerald-900 text-[11px] font-bold hover:bg-emerald-700/20 cursor-pointer tabular-nums"
+                      >
+                        الحاضرون اليوم ({presentTodayStudentIds.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGroupPointIds(groupStudents.map((s) => s.id))}
+                        className="px-2.5 py-1 rounded-lg bg-[#0b261d]/8 text-[#0b261d] text-[11px] font-bold hover:bg-[#0b261d]/15 cursor-pointer"
+                      >
+                        تحديد الكل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGroupPointIds([])}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600/10 text-rose-800 text-[11px] font-bold hover:bg-rose-600/18 cursor-pointer"
+                      >
+                        مسح التحديد
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pl-1">
+                    {groupStudents.map((st) => {
+                      const checked = selectedGroupPointIds.includes(st.id);
+                      const isPresent = presentTodayStudentIds.includes(st.id);
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => toggleGroupPointStudent(st.id)}
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold text-right border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                            checked
+                              ? 'bg-emerald-700 text-white border-emerald-800'
+                              : 'bg-white/90 text-[#28473b] border-[#0b261d]/10 hover:bg-emerald-50'
+                          }`}
+                        >
+                          <span className="truncate">{st.name}</span>
+                          {isPresent && (
+                            <span
+                              className={`text-[10px] shrink-0 ${
+                                checked ? 'text-emerald-100' : 'text-emerald-700'
+                              }`}
+                            >
+                              حاضر
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white/60 border border-white/85">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPointsTxType('reward');
+                    if (rewardCriteria[0]) {
+                      setPointsReason(rewardCriteria[0].label);
+                      setPointsAmount(rewardCriteria[0].points);
+                    }
+                  }}
+                  className={`py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    pointsTxType === 'reward' ? 'bg-emerald-700 text-white' : 'text-[#375549]'
+                  }`}
+                >
+                  <PlusCircle size={14} />
+                  <span>إضافة (+)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPointsTxType('deduction');
+                    if (deductionCriteria[0]) {
+                      setPointsReason(deductionCriteria[0].label);
+                      setPointsAmount(deductionCriteria[0].points);
+                    }
+                  }}
+                  className={`py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    pointsTxType === 'deduction' ? 'bg-rose-700 text-white' : 'text-[#375549]'
+                  }`}
+                >
+                  <MinusCircle size={14} />
+                  <span>خصم (-)</span>
+                </button>
+              </div>
+
+              <div>
+                <span className="block text-xs font-bold text-[#375549] mb-2">
+                  اختر المعيار ({pointsTxType === 'deduction' ? 'خصم' : 'إضافة'}):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(pointsTxType === 'deduction' ? deductionCriteria : rewardCriteria).map(
+                    (crit) => {
+                      const isSelected =
+                        pointsReason === crit.label && Math.abs(pointsAmount) === crit.points;
+                      const isDed = pointsTxType === 'deduction';
+                      return (
+                        <button
+                          key={crit.id}
+                          type="button"
+                          onClick={() => {
+                            setPointsReason(crit.label);
+                            setPointsAmount(crit.points);
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer tabular-nums ${
+                            isDed
+                              ? isSelected
+                                ? 'bg-rose-700 text-white border-rose-800'
+                                : 'bg-rose-600/10 text-rose-900 border-rose-700/25'
+                              : isSelected
+                              ? 'bg-emerald-700 text-white border-emerald-800'
+                              : 'bg-emerald-600/10 text-emerald-900 border-emerald-700/25'
+                          }`}
+                        >
+                          {crit.label} ({isDed ? `-${crit.points}` : `+${crit.points}`})
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="sup-pts-reason" className="block text-xs font-bold text-[#375549] mb-1">
+                    السبب
+                  </label>
+                  <input
+                    id="sup-pts-reason"
+                    type="text"
+                    required
+                    value={pointsReason}
+                    onChange={(e) => setPointsReason(e.target.value)}
+                    className="w-full glass-input rounded-xl px-3 py-2 text-xs sm:text-sm text-[#0b261d]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sup-pts-amt" className="block text-xs font-bold text-[#375549] mb-1">
+                    النقاط
+                  </label>
+                  <input
+                    id="sup-pts-amt"
+                    type="number"
+                    min={1}
+                    max={200}
+                    required
+                    value={pointsAmount}
+                    onChange={(e) => setPointsAmount(Math.max(1, Number(e.target.value)))}
+                    className="w-full glass-input rounded-xl px-3 py-2 text-sm font-extrabold tabular-nums text-[#0b261d]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="points-note" className="block text-xs font-bold text-[#375549] mb-1.5">
+                  وصف مختصر للموقف (اختياري)
+                </label>
+                <input
+                  id="points-note"
+                  type="text"
+                  value={pointsNote}
+                  onChange={(e) => setPointsNote(e.target.value)}
+                  placeholder="مثال: التزام مميز بالصلاة أو الزي"
+                  className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-[#0b261d]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPointsModal({ open: false, mode: 'single' })}
+                  className="min-h-[42px] px-4 py-2 rounded-xl glass-control text-sm font-bold text-[#375549] cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={pointsModal.mode === 'group' && selectedGroupPointIds.length === 0}
+                  className={`min-h-[42px] px-5 py-2 rounded-xl text-white text-sm font-bold flex items-center gap-2 cursor-pointer disabled:opacity-45 ${
+                    pointsTxType === 'deduction'
+                      ? 'bg-rose-700 hover:bg-rose-800'
+                      : 'bg-[#0b5d44] hover:bg-[#084c37]'
+                  }`}
+                >
+                  <Award size={16} />
+                  <span>
+                    {pointsTxType === 'deduction'
+                      ? `تطبيق خصم -${pointsAmount} نقطة`
+                      : `اعتماد +${pointsAmount} نقطة`}
+                    {pointsModal.mode === 'group' ? ` (${selectedGroupPointIds.length} طالب)` : ''}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Toolkit Detail Modal */}
+      {selectedToolkit && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0b261d]/30 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedToolkit(null)}
+        >
+          <div
+            className="glass-modal rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 sm:p-8 space-y-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 pb-4 border-b glass-divider">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#4a695c]">
+                  <span className="font-bold text-emerald-800">{selectedToolkit.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>قيمة {selectedToolkit.valueTag}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{selectedToolkit.duration}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-bold text-amber-800">جاهز فوراً بدون أدوات</span>
+                </div>
+                <h3 className="font-display font-extrabold text-2xl text-[#0b261d] mt-1">
+                  {selectedToolkit.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedToolkit(null)}
+                aria-label="إغلاق"
+                className="w-9 h-9 rounded-xl glass-control flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="text-sm sm:text-base text-[#28473b] leading-relaxed">
+              {selectedToolkit.summary}
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="space-y-2">
+                <h4 className="font-bold text-sm text-emerald-900">الأهداف التربوية</h4>
+                <ul className="space-y-1.5 text-sm text-[#28473b] list-disc list-inside">
+                  {selectedToolkit.objectives.map((obj, idx) => (
+                    <li key={idx}>{obj}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="space-y-2">
+                <h4 className="font-bold text-sm text-emerald-900">الأدوات والإعداد</h4>
+                <ul className="space-y-1.5 text-sm text-[#28473b] list-disc list-inside">
+                  {selectedToolkit.materials.map((mat, idx) => (
+                    <li key={idx}>{mat}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-2 border-t glass-divider">
+              <h4 className="font-bold text-sm text-emerald-900">خطوات التقديم الميداني</h4>
+              <ol className="space-y-2.5">
+                {selectedToolkit.steps.map((step, idx) => (
+                  <li key={idx} className="flex items-start gap-3 text-sm text-[#0b261d]">
+                    <span className="w-6 h-6 rounded-lg bg-[#0b5d44] text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                      {idx + 1}
+                    </span>
+                    <span className="leading-relaxed">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t glass-divider">
+              <button
+                type="button"
+                onClick={() => toggleToolkitCompleted(groupId, selectedToolkit.id)}
+                className={`min-h-[42px] px-5 py-2 rounded-xl text-sm font-extrabold inline-flex items-center gap-2 border cursor-pointer ${
+                  completedToolkitIds.includes(selectedToolkit.id)
+                    ? 'bg-emerald-700 text-white border-emerald-800'
+                    : 'bg-white text-emerald-900 border-emerald-700/30 hover:bg-emerald-50'
+                }`}
+              >
+                <CheckCircle2 size={16} />
+                <span>
+                  {completedToolkitIds.includes(selectedToolkit.id)
+                    ? 'تم التنفيذ ✓'
+                    : 'تحديد كمنفّذ في المجموعة'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedToolkit(null)}
+                className="min-h-[42px] px-6 py-2 rounded-xl bg-[#0b5d44] text-white text-sm font-bold hover:bg-[#084c37] cursor-pointer"
+              >
+                إغلاق الدليل
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confidential Student Profile Modal (Details + Photo + PIN + Social Status — NO WhatsApp) */}
+      <StudentSocialProfileModal
+        student={selectedSocialStudent}
+        canWhatsApp={false}
+        onClose={() => setSocialStudentId(null)}
+      />
+    </div>
+  );
+};

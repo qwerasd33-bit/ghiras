@@ -1,0 +1,251 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Cairo', system-ui, sans-serif;
+    --font-sans: 'Tajawal', system-ui, sans-serif;
+    --ink-primary: #0b261d;
+    --ink-secondary: #375549;
+    --ink-muted: #5b7569;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    color: var(--ink-primary);
+    background-color: #eef6f1;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Ambient Mesh Gradient Backdrop (Liquid Glass Canvas) */
+.ambient-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 70% at 15% 10%, rgba(167, 243, 208, 0.58) 0%, transparent 62%),
+    radial-gradient(ellipse 65% 60% at 88% 12%, rgba(254, 240, 138, 0.44) 0%, transparent 58%),
+    radial-gradient(ellipse 70% 65% at 82% 85%, rgba(186, 230, 253, 0.52) 0%, transparent 62%),
+    radial-gradient(ellipse 75% 65% at 12% 88%, rgba(190, 242, 100, 0.36) 0%, transparent 60%),
+    linear-gradient(155deg, #f3faf6 0%, #eaf5ef 48%, #f4f9f6 100%);
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  will-change: transform;
+  opacity: 0.62;
+}
+
+.ambient-orb-1 {
+  width: 34rem;
+  height: 34rem;
+  top: -8rem;
+  right: -6rem;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.38) 0%, rgba(110, 231, 183, 0.08) 70%);
+  animation: driftSlow 26s ease-in-out infinite alternate;
+}
+
+.ambient-orb-2 {
+  width: 30rem;
+  height: 30rem;
+  bottom: -8rem;
+  left: -5rem;
+  background: radial-gradient(circle, rgba(163, 230, 53, 0.3) 0%, rgba(132, 204, 22, 0.06) 70%);
+  animation: driftSlowReverse 30s ease-in-out infinite alternate;
+}
+
+.ambient-orb-3 {
+  width: 26rem;
+  height: 26rem;
+  top: 38%;
+  left: 36%;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.24) 0%, rgba(253, 230, 138, 0.04) 72%);
+  animation: driftSlow 34s ease-in-out infinite alternate;
+}
+
+.ambient-orb-4 {
+  width: 24rem;
+  height: 24rem;
+  top: 22%;
+  left: 8%;
+  background: radial-gradient(circle, rgba(125, 211, 252, 0.28) 0%, rgba(186, 230, 253, 0.04) 70%);
+  animation: driftSlowReverse 28s ease-in-out infinite alternate;
+}
+
+@keyframes driftSlow {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-28px, 24px, 0) scale(1.06);
+  }
+}
+
+@keyframes driftSlowReverse {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(26px, -22px, 0) scale(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-orb {
+    animation: none;
+  }
+}
+
+/* Liquid Glass Surface System */
+.glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(255, 255, 255, 0.38) 100%
+  );
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow:
+    0 10px 34px rgba(11, 38, 29, 0.075),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.glass-panel-strong {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 14px 40px rgba(11, 38, 29, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
+.glass-emerald-focal {
+  background: linear-gradient(
+    135deg,
+    rgba(6, 95, 70, 0.88) 0%,
+    rgba(13, 122, 87, 0.82) 55%,
+    rgba(20, 108, 76, 0.88) 100%
+  );
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 16px 38px rgba(6, 78, 59, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.glass-nav {
+  background: rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 6px 26px rgba(11, 38, 29, 0.055),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+.glass-control {
+  background: rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.glass-control:hover {
+  background: rgba(255, 255, 255, 0.74);
+}
+
+.glass-input {
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(11, 38, 29, 0.12);
+  box-shadow: inset 0 1px 2px rgba(11, 38, 29, 0.04);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.glass-input:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(5, 150, 105, 0.55);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.glass-modal {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(246, 252, 248, 0.82) 100%
+  );
+  backdrop-filter: blur(30px) saturate(195%);
+  -webkit-backdrop-filter: blur(30px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 24px 64px rgba(11, 38, 29, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.glass-divider {
+  border-color: rgba(11, 38, 29, 0.08);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(11, 38, 29, 0.18);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(11, 38, 29, 0.3);
+}
+
+/* Clean Certificate Printing */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #ghiras-certificate-print,
+  #ghiras-certificate-print * {
+    visibility: visible;
+  }
+  #ghiras-certificate-print {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: auto;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+  }
+}
