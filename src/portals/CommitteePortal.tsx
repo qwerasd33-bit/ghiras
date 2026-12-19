@@ -6,6 +6,7 @@ import {
   CalendarRange,
   Check,
   Dumbbell,
+  FileText,
   MinusCircle,
   Plus,
   PlusCircle,
@@ -26,6 +27,7 @@ import {
   YAxis,
 } from 'recharts';
 import { MasterScheduleMatrix } from '../components/MasterScheduleMatrix';
+import { MeetingsManager } from '../components/MeetingsManager';
 import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { useGhiras } from '../context/GhirasContext';
@@ -62,7 +64,7 @@ export const CommitteePortal: React.FC = () => {
   } = useGhiras();
 
   const [activeTab, setActiveTab] = useState<
-    'competitions' | 'points' | 'schedule' | 'evaluations' | 'calendar'
+    'competitions' | 'points' | 'schedule' | 'evaluations' | 'calendar' | 'meetings'
   >('competitions');
   const [evalTarget, setEvalTarget] = useState<{
     groupId: GroupId;
@@ -360,6 +362,19 @@ export const CommitteePortal: React.FC = () => {
           >
             <CalendarDays size={16} />
             <span>الروزنامة الفصلية</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('meetings')}
+            className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'meetings'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <FileText size={16} />
+            <span>الاجتماعات</span>
           </button>
         </div>
       </div>
@@ -1350,6 +1365,9 @@ export const CommitteePortal: React.FC = () => {
 
       {/* TAB 5: Full-Semester Calendar (الروزنامة الفصلية) */}
       {activeTab === 'calendar' && <SemesterCalendarView viewerAudience="committees" />}
+
+      {/* TAB 6: Committee Meetings, Minutes & Fixed Calendar Schedule */}
+      {activeTab === 'meetings' && <MeetingsManager ownerId="committee" />}
 
       {/* Program Evaluation Modal for Committee */}
       <ProgramEvaluationModal

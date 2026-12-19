@@ -299,6 +299,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
   const {
     calendarConfig,
     calendarEvents,
+    recurringMeetings,
     tripPlans,
     updateCalendarConfig,
     toggleCalendarProgramSaturday,
@@ -337,9 +338,62 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
   const effectiveAudience: 'all' | CalendarAudience =
     viewerAudience === 'admin' ? adminAudiencePreview : viewerAudience;
 
+  // Expand fixed recurring meetings (strictly visible ONLY to the owning group/committee and Admin!)
+  const recurringCalendarEvents = useMemo<SemesterCalendarEvent[]>(() => {
+    const rules = Object.values(recurringMeetings).filter((r) => r && r.enabled);
+    if (rules.length === 0) return [];
+
+    const start = parseIsoDate(calendarConfig.startDate);
+    const end = parseIsoDate(calendarConfig.endDate);
+    if (end < start) return [];
+
+    const result: SemesterCalendarEvent[] = [];
+    rules.forEach((rule) => {
+      const isCommittee = rule.ownerId === 'committee';
+      // Strict privacy guard: NEVER visible to students, parents, other groups, or cross-role
+      if (viewerAudience !== 'admin') {
+        if (isCommittee) {
+          if (viewerAudience !== 'committees') return;
+        } else {
+          if (viewerAudience !== 'supervisors' || viewerGroupId !== rule.ownerId) {
+            return;
+          }
+        }
+      }
+
+      const ownerLabel = isCommittee
+        ? 'لجنة البرامج والفعاليات'
+        : `مجموعة ${GROUP_MAP[rule.ownerId as GroupId]?.name ?? rule.ownerId}`;
+
+      const cursor = new Date(start.getTime());
+      let guard = 0;
+      while (cursor <= end && guard < 400) {
+        if (cursor.getDay() === rule.dayOfWeek) {
+          const iso = toIsoDate(cursor);
+          result.push({
+            id: `rec-meet-${rule.ownerId}-${iso}`,
+            title: `${rule.title} (خاص)`,
+            type: 'meeting',
+            startDate: iso,
+            timeLabel: rule.timeLabel,
+            location: rule.location,
+            notes: `${rule.notes ? `${rule.notes} — ` : ''}اجتماع ثابت يظهر فقط لـ ${ownerLabel} والإدارة.`,
+            visibleTo: isCommittee ? ['admin', 'committees'] : ['admin', 'supervisors'],
+            targetGroupId: isCommittee ? undefined : (rule.ownerId as GroupId),
+            createdBy: ownerLabel,
+          });
+        }
+        cursor.setDate(cursor.getDate() + 1);
+        guard += 1;
+      }
+    });
+    return result;
+  }, [recurringMeetings, calendarConfig.startDate, calendarConfig.endDate, viewerAudience, viewerGroupId]);
+
   // Filter events visible to current viewer (and optional category filter)
   const visibleEvents = useMemo(() => {
-    return calendarEvents.filter((ev) => {
+    const combined = [...calendarEvents, ...recurringCalendarEvents];
+    return combined.filter((ev) => {
       // Audience visibility check
       if (effectiveAudience !== 'all' && !ev.visibleTo.includes(effectiveAudience)) {
         return false;
@@ -354,12 +408,16 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
       ) {
         return false;
       }
+      // Extra strict guard on recurring meetings when Admin previews other audiences
+      if (ev.id.startsWith('rec-meet-') && viewerAudience === 'admin' && adminAudiencePreview !== 'all') {
+        if (!ev.visibleTo.includes(adminAudiencePreview)) return false;
+      }
       if (typeFilter !== 'all' && ev.type !== typeFilter) {
         return false;
       }
       return true;
     });
-  }, [calendarEvents, effectiveAudience, viewerAudience, viewerGroupId, typeFilter]);
+  }, [calendarEvents, recurringCalendarEvents, effectiveAudience, viewerAudience, viewerGroupId, adminAudiencePreview, typeFilter]);
 
   // All holiday ISO dates (always evaluated from events visible to user so holidays cancel green Saturday)
   const holidayDatesSet = useMemo(() => {
@@ -1118,24 +1176,30 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
                         </td>
                         {canEdit && (
                           <td className="py-3.5 px-3">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(ev)}
-                                className="w-8 h-8 rounded-lg glass-control flex items-center justify-center text-emerald-800 hover:bg-emerald-50 cursor-pointer"
-                                title="تعديل الحدث"
-                              >
-                                <Edit3 size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteCalendarEvent(ev.id)}
-                                className="w-8 h-8 rounded-lg glass-control flex items-center justify-center text-rose-700 hover:bg-rose-50 cursor-pointer"
-                                title="حذف الحدث"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
+                            {ev.id.startsWith('rec-meet-') ? (
+                              <span className="text-[10px] font-bold text-violet-800 block text-center">
+                                ثابت
+                              </span>
+                            ) : (
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(ev)}
+                                  className="w-8 h-8 rounded-lg glass-control flex items-center justify-center text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                  title="تعديل الحدث"
+                                >
+                                  <Edit3 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteCalendarEvent(ev.id)}
+                                  className="w-8 h-8 rounded-lg glass-control flex items-center justify-center text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                  title="حذف الحدث"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            )}
                           </td>
                         )}
                       </tr>
@@ -1259,7 +1323,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
                               {ev.title}
                             </h5>
                           </div>
-                          {canEdit && (
+                          {canEdit && !ev.id.startsWith('rec-meet-') && (
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"

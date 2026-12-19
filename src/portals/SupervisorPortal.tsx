@@ -39,11 +39,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { MeetingsManager } from '../components/MeetingsManager';
 import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
 import { ScheduleSlotModal } from '../components/ScheduleSlotModal';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { StudentSocialProfileModal } from '../components/StudentSocialProfileModal';
 import { SupervisorFinanceAndSupportTab } from '../components/SupervisorFinanceAndSupportTab';
+import { SupervisorPersonalHome } from '../components/SupervisorPersonalHome';
 import { SupervisorProgramsTab } from '../components/SupervisorProgramsTab';
 import { SupervisorTripsTab } from '../components/SupervisorTripsTab';
 import { useGhiras } from '../context/GhirasContext';
@@ -137,6 +139,7 @@ export const SupervisorPortal: React.FC = () => {
   );
 
   const [activeTab, setActiveTab] = useState<
+    | 'my_home'
     | 'dashboard'
     | 'attendance'
     | 'schedule'
@@ -144,10 +147,11 @@ export const SupervisorPortal: React.FC = () => {
     | 'curriculum'
     | 'programs'
     | 'trips'
+    | 'meetings'
     | 'finance_support'
     | 'toolkit'
     | 'notes_messages'
-  >('dashboard');
+  >('my_home');
   const [studentSearch, setStudentSearch] = useState('');
 
   // Dedicated Attendance Week Switcher (allows reviewing/editing past weeks clearly)
@@ -825,6 +829,19 @@ export const SupervisorPortal: React.FC = () => {
         <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-white/55 border border-white/80 overflow-x-auto max-w-full">
           <button
             type="button"
+            onClick={() => setActiveTab('my_home')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'my_home'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <Home size={16} />
+            <span>صفحتي</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('dashboard')}
             className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'dashboard'
@@ -916,6 +933,19 @@ export const SupervisorPortal: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setActiveTab('meetings')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'meetings'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <FileText size={16} />
+            <span>الاجتماعات</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('finance_support')}
             className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'finance_support'
@@ -958,7 +988,16 @@ export const SupervisorPortal: React.FC = () => {
         </div>
       </div>
 
-      {/* TAB 0: Comprehensive Group Dashboard (لوحة المجموعة) */}
+      {/* TAB 0: Personal Supervisor Home (صفحتي) */}
+      {activeTab === 'my_home' && (
+        <SupervisorPersonalHome
+          groupId={groupId}
+          supervisorId={session?.supervisorId}
+          supervisorName={supervisorDisplayName}
+        />
+      )}
+
+      {/* TAB 1: Comprehensive Group Dashboard (لوحة المجموعة) */}
       {activeTab === 'dashboard' && (
         <div className="space-y-6">
           {/* Group Hero Strip */}
@@ -2192,6 +2231,9 @@ export const SupervisorPortal: React.FC = () => {
       {activeTab === 'calendar' && (
         <SemesterCalendarView viewerAudience="supervisors" viewerGroupId={groupId} />
       )}
+
+      {/* TAB 4.7: Group Meetings, Minutes & Fixed Calendar Schedule */}
+      {activeTab === 'meetings' && <MeetingsManager ownerId={groupId} />}
 
       {/* TAB 5: Invoices (Smart Photo Scan) & Support Services Requests */}
       {activeTab === 'finance_support' && (

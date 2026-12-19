@@ -805,6 +805,40 @@ export interface AnnouncementMessage {
   readByKeys: string[];
 }
 
+/* === Meetings & Minutes (الاجتماعات ومحاضر الاجتماعات والاجتماع الثابت) === */
+export type MeetingOwnerId = GroupId | 'committee';
+
+export interface MeetingRecommendationItem {
+  id: string;
+  result: string; // النتيجة
+  assignee: string; // المتابع
+  notes: string; // ملاحظات
+}
+
+export interface MeetingMinutes {
+  id: string;
+  ownerId: MeetingOwnerId;
+  meetingNumber: number;
+  date: string; // YYYY-MM-DD (displayed in Hijri)
+  location: string;
+  previousDemands: string; // المطاليب السابقة
+  absentees: string[]; // المتغيبون
+  agendaItems: string[]; // المحاور
+  recommendations: MeetingRecommendationItem[]; // التوصيات والقرارات
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface RecurringMeetingRule {
+  ownerId: MeetingOwnerId;
+  enabled: boolean;
+  title: string;
+  dayOfWeek: number; // 0 = الأحد ... 6 = السبت
+  timeLabel: string;
+  location: string;
+  notes?: string;
+}
+
 /* === Active Session Identity === */
 export interface AuthSession {
   role: RoleId;

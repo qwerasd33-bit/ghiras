@@ -6,8 +6,10 @@ import {
   ChevronDown,
   Clock,
   ExternalLink,
+  Gamepad2,
   Home,
   Image as ImageIcon,
+  Lightbulb,
   ListChecks,
   Lock,
   MessageCircle,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { getStudentRank, useGhiras } from '../context/GhirasContext';
+import { getParentWeeklyContent } from '../data/parentWeeklyContent';
 import { GROUP_MAP } from '../data/seedData';
 import { ProgramSlotType } from '../types/ghiras';
 import {
@@ -61,6 +64,8 @@ export const ParentPortal: React.FC = () => {
     programSubmissions,
     weeklyMediaSummaries,
     getWeeklyMediaSummary,
+    parentFamilyActivityDone,
+    toggleParentFamilyActivity,
   } = useGhiras();
 
   const [parentTab, setParentTab] = useState<'overview' | 'calendar'>('overview');
@@ -87,6 +92,13 @@ export const ParentPortal: React.FC = () => {
     [reachedWeekCount]
   );
   const safeSelectedWeek = Math.min(Math.max(1, selectedScheduleWeek), reachedWeekCount);
+
+  const weeklyWisdom = useMemo(
+    () => getParentWeeklyContent(safeSelectedWeek),
+    [safeSelectedWeek]
+  );
+  const familyActivityKey = `${student.id}:w${safeSelectedWeek}`;
+  const isFamilyActivityCompleted = Boolean(parentFamilyActivityDone[familyActivityKey]);
 
   const selectedWeekMedia = getWeeklyMediaSummary(safeSelectedWeek);
   const selectedYtEmbed = getSafeYouTubeEmbedUrl(selectedWeekMedia?.youtubeUrl);
@@ -367,6 +379,114 @@ export const ParentPortal: React.FC = () => {
           </div>
         </section>
       )}
+
+      {/* Weekly Parenting Wisdom + Educational Benefit + Family Activity (Discussion or Game) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* فائدة وحكمة (6 cols) */}
+        <div className="lg:col-span-6 glass-panel rounded-3xl p-6 space-y-4 border border-amber-500/25 bg-gradient-to-br from-amber-50/70 via-white/80 to-emerald-50/45 flex flex-col justify-between">
+          <div className="space-y-3.5">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b glass-divider">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-950 bg-amber-500/18 px-3 py-1 rounded-xl border border-amber-600/25">
+                <Lightbulb size={15} />
+                <span>فائدة وحكمة · الأسبوع {safeSelectedWeek}</span>
+              </span>
+              <span className="text-[11px] font-bold text-[#4a695c]">
+                {weeklyWisdom.wisdomSource}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="font-display font-extrabold text-lg text-[#0b261d]">
+                {weeklyWisdom.wisdomTitle}
+              </h3>
+              <blockquote className="rounded-2xl bg-white/85 border-r-4 border-amber-500 px-4 py-3 text-sm sm:text-base font-bold text-[#1b3a2e] leading-relaxed shadow-xs">
+                {weeklyWisdom.wisdomQuote}
+              </blockquote>
+            </div>
+
+            <div className="rounded-2xl bg-emerald-50/80 border border-emerald-700/15 p-4 space-y-1.5">
+              <p className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+                <Sparkles size={14} />
+                <span>{weeklyWisdom.educationalBenefitTitle}</span>
+              </p>
+              <p className="text-xs sm:text-sm text-[#28473b] leading-relaxed">
+                {weeklyWisdom.educationalBenefit}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* الفعالية الأسرية الأسبوعية (6 cols) */}
+        <div className="lg:col-span-6 glass-panel rounded-3xl p-6 space-y-4 border border-sky-500/25 bg-gradient-to-br from-sky-50/70 via-white/80 to-emerald-50/40 flex flex-col justify-between">
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b glass-divider">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-sky-950 bg-sky-500/15 px-3 py-1 rounded-xl border border-sky-600/25">
+                {weeklyWisdom.familyActivityType === 'game' ? (
+                  <Gamepad2 size={15} />
+                ) : (
+                  <MessageSquareQuote size={15} />
+                )}
+                <span>
+                  {weeklyWisdom.familyActivityType === 'game'
+                    ? 'فعالية أسرية: لعبة عائلية'
+                    : 'فعالية أسرية: جلسة نقاش'}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#4a695c]">
+                <Clock size={13} />
+                {weeklyWisdom.familyActivityDuration}
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="font-display font-extrabold text-lg text-[#0b261d]">
+                {weeklyWisdom.familyActivityTitle}
+              </h3>
+              <p className="text-xs sm:text-sm text-[#355548] leading-relaxed">
+                {weeklyWisdom.familyActivityIntro}
+              </p>
+              {weeklyWisdom.familyActivityMaterials && (
+                <p className="text-[11px] font-bold text-sky-900 pt-1">
+                  الأدوات: {weeklyWisdom.familyActivityMaterials}
+                </p>
+              )}
+            </div>
+
+            <ol className="space-y-2 rounded-2xl bg-white/85 border border-sky-500/15 p-4">
+              {weeklyWisdom.familyActivitySteps.map((step, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2.5 text-xs sm:text-sm font-semibold text-[#1b3a2e]"
+                >
+                  <span className="w-5 h-5 rounded-full bg-sky-700 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                    {idx + 1}
+                  </span>
+                  <span className="leading-relaxed">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={() => toggleParentFamilyActivity(student.id, safeSelectedWeek)}
+              className={`min-h-[42px] px-5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-all cursor-pointer ${
+                isFamilyActivityCompleted
+                  ? 'bg-emerald-700 text-white shadow-sm'
+                  : 'bg-sky-700 hover:bg-sky-800 text-white shadow-sm'
+              }`}
+            >
+              <CheckCircle2 size={16} />
+              <span>
+                {isFamilyActivityCompleted
+                  ? 'تم تنفيذ الفعالية الأسرية معاً ✓'
+                  : 'تأكيد تنفيذ الفعالية مع الأسرة'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Weekly Meeting Media Recap: YouTube Video + Instagram Photos (Admin / Support Services) */}
       <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-5">

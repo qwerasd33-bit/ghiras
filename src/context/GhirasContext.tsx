@@ -57,6 +57,8 @@ import {
   GroupProgramItem,
   GroupTripPlan,
   InvoiceStatus,
+  MeetingMinutes,
+  MeetingOwnerId,
   ParentContactRecord,
   ParentMessage,
   PedagogicalNote,
@@ -71,6 +73,7 @@ import {
   ProgramSlotType,
   PurchaseRequest,
   PurchaseStatus,
+  RecurringMeetingRule,
   ResolvedWeekGoal,
   ScheduleCellEntry,
   ScheduleFieldId,
@@ -101,6 +104,7 @@ import {
   isProgramDaySaturday,
   SEERAH_DAILY_POINTS,
 } from '../data/seerahQuestions';
+import { DAILY_CHALLENGE_POINTS } from '../data/dailyChallenges';
 import { generateNonSequentialPin } from '../data/studentsRoster';
 import { STUDENT_PHOTO_MAP } from '../data/studentPhotos';
 import {
@@ -151,6 +155,10 @@ interface PersistedState {
   activeSemesterId: string;
   seerahDailyAnswers: Record<string, SeerahDailyAnswer>;
   announcements: AnnouncementMessage[];
+  meetingMinutes: MeetingMinutes[];
+  recurringMeetings: Record<string, RecurringMeetingRule>;
+  dailyChallengeCompleted: Record<string, string>;
+  parentFamilyActivityDone: Record<string, boolean>;
 }
 
 interface AwardPointsPayload {
@@ -486,6 +494,26 @@ interface GhirasContextValue {
   }) => void;
   deleteAnnouncement: (announcementId: string) => void;
   markAnnouncementRead: (announcementId: string, recipientKey: string) => void;
+
+  // Meetings, Minutes & Fixed Recurring Calendar Meetings (الاجتماعات ومحاضرها)
+  meetingMinutes: MeetingMinutes[];
+  recurringMeetings: Record<string, RecurringMeetingRule>;
+  saveMeetingMinutes: (
+    payload: Omit<MeetingMinutes, 'id' | 'createdBy' | 'updatedAt'> & { id?: string }
+  ) => string;
+  deleteMeetingMinutes: (minutesId: string) => void;
+  saveRecurringMeeting: (rule: RecurringMeetingRule) => void;
+  removeRecurringMeeting: (ownerId: MeetingOwnerId) => void;
+
+  // Daily Student Interactive Challenge & Parent Weekly Family Activity
+  dailyChallengeCompleted: Record<string, string>;
+  completeDailyChallenge: (
+    studentId: string,
+    challengeId: string,
+    challengeTitle: string
+  ) => void;
+  parentFamilyActivityDone: Record<string, boolean>;
+  toggleParentFamilyActivity: (studentId: string, weekNumber: number) => void;
 }
 
 const GhirasContext = createContext<GhirasContextValue | null>(null);
@@ -654,6 +682,10 @@ function getDefaultPersistedState(): PersistedState {
     activeSemesterId: initialSemesterId,
     seerahDailyAnswers: {},
     announcements: [],
+    meetingMinutes: [],
+    recurringMeetings: {},
+    dailyChallengeCompleted: {},
+    parentFamilyActivityDone: {},
   };
 }
 
@@ -790,6 +822,23 @@ function loadInitialState(): PersistedState {
           announcements: Array.isArray(parsed.announcements)
             ? parsed.announcements
             : defaults.announcements,
+          meetingMinutes: Array.isArray(parsed.meetingMinutes)
+            ? parsed.meetingMinutes
+            : defaults.meetingMinutes,
+          recurringMeetings:
+            parsed.recurringMeetings && typeof parsed.recurringMeetings === 'object'
+              ? parsed.recurringMeetings
+              : defaults.recurringMeetings,
+          dailyChallengeCompleted:
+            parsed.dailyChallengeCompleted &&
+            typeof parsed.dailyChallengeCompleted === 'object'
+              ? parsed.dailyChallengeCompleted
+              : defaults.dailyChallengeCompleted,
+          parentFamilyActivityDone:
+            parsed.parentFamilyActivityDone &&
+            typeof parsed.parentFamilyActivityDone === 'object'
+              ? parsed.parentFamilyActivityDone
+              : defaults.parentFamilyActivityDone,
         };
       }
     }
@@ -920,6 +969,18 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [announcements, setAnnouncements] = useState<AnnouncementMessage[]>(
     initial.announcements
   );
+  const [meetingMinutes, setMeetingMinutes] = useState<MeetingMinutes[]>(
+    initial.meetingMinutes
+  );
+  const [recurringMeetings, setRecurringMeetings] = useState<
+    Record<string, RecurringMeetingRule>
+  >(initial.recurringMeetings);
+  const [dailyChallengeCompleted, setDailyChallengeCompleted] = useState<
+    Record<string, string>
+  >(initial.dailyChallengeCompleted);
+  const [parentFamilyActivityDone, setParentFamilyActivityDone] = useState<
+    Record<string, boolean>
+  >(initial.parentFamilyActivityDone);
 
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
@@ -977,6 +1038,10 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeSemesterId,
         seerahDailyAnswers,
         announcements,
+        meetingMinutes,
+        recurringMeetings,
+        dailyChallengeCompleted,
+        parentFamilyActivityDone,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -1022,6 +1087,10 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     activeSemesterId,
     seerahDailyAnswers,
     announcements,
+    meetingMinutes,
+    recurringMeetings,
+    dailyChallengeCompleted,
+    parentFamilyActivityDone,
   ]);
 
   const dismissToast = (id: string) => {
@@ -3396,6 +3465,127 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
+  /* === Meetings, Minutes & Fixed Recurring Meetings Actions === */
+  const saveMeetingMinutes = (
+    payload: Omit<MeetingMinutes, 'id' | 'createdBy' | 'updatedAt'> & { id?: string }
+  ): string => {
+    const nowLabel = new Date().toLocaleString('ar-SA', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: 'numeric',
+      month: 'short',
+    });
+    const author = session?.displayName || 'الإدارة';
+    const existingId = payload.id;
+
+    if (existingId) {
+      setMeetingMinutes((prev) =>
+        prev.map((m) =>
+          m.id === existingId
+            ? {
+                ...m,
+                ...payload,
+                id: existingId,
+                updatedAt: nowLabel,
+              }
+            : m
+        )
+      );
+      notify(`تم تحديث محضر الاجتماع رقم ${payload.meetingNumber}.`);
+      return existingId;
+    }
+
+    const id = `mtg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const next: MeetingMinutes = {
+      ...payload,
+      id,
+      createdBy: author,
+      updatedAt: nowLabel,
+    };
+    setMeetingMinutes((prev) => [next, ...prev]);
+    notify(`تم حفظ محضر الاجتماع رقم ${payload.meetingNumber} بنجاح.`);
+    return id;
+  };
+
+  const deleteMeetingMinutes = (minutesId: string) => {
+    setMeetingMinutes((prev) => prev.filter((m) => m.id !== minutesId));
+    notify('تم حذف محضر الاجتماع.', 'amber');
+  };
+
+  const saveRecurringMeeting = (rule: RecurringMeetingRule) => {
+    setRecurringMeetings((prev) => ({
+      ...prev,
+      [rule.ownerId]: rule,
+    }));
+    notify(
+      rule.enabled
+        ? 'تم حفظ الاجتماع الثابت وإضافته إلى الروزنامة بسرّية تامة للمجموعة/اللجنة والإدارة فقط.'
+        : 'تم إيقاف ظهور الاجتماع الثابت في الروزنامة.'
+    );
+  };
+
+  const removeRecurringMeeting = (ownerId: MeetingOwnerId) => {
+    setRecurringMeetings((prev) => {
+      const next = { ...prev };
+      delete next[ownerId];
+      return next;
+    });
+    notify('تمت إزالة الاجتماع الثابت من الروزنامة.', 'amber');
+  };
+
+  /* === Daily Student Interactive Challenge & Parent Weekly Family Activity === */
+  const completeDailyChallenge = (
+    studentId: string,
+    challengeId: string,
+    challengeTitle: string
+  ) => {
+    const dateKey = getLocalDateKey();
+    const key = `${studentId}:${dateKey}`;
+    if (dailyChallengeCompleted[key]) return;
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student) return;
+
+    setDailyChallengeCompleted((prev) => ({
+      ...prev,
+      [key]: challengeId,
+    }));
+
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId ? { ...s, points: s.points + DAILY_CHALLENGE_POINTS } : s
+      )
+    );
+    const logEntry: PointLog = {
+      id: `pl-dc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      studentId,
+      groupId: student.groupId,
+      amount: DAILY_CHALLENGE_POINTS,
+      reason: `إتمام التحدي اليومي: ${challengeTitle}`,
+      awardedBy: 'التحدي اليومي',
+      timestamp: 'الآن',
+      note: 'لغز / لعبة تفاعلية سريعة',
+    };
+    setPointLogs((prev) => [logEntry, ...prev]);
+    notify(
+      `بطل يا ${student.name.split(' ')[0]}! أنجزت تحدي اليوم وحصلت على +${DAILY_CHALLENGE_POINTS} نقطة.`
+    );
+  };
+
+  const toggleParentFamilyActivity = (studentId: string, weekNumber: number) => {
+    const key = `${studentId}:w${weekNumber}`;
+    setParentFamilyActivityDone((prev) => {
+      const nextDone = !prev[key];
+      notify(
+        nextDone
+          ? `ما شاء الله! تم توثيق تنفيذ الفعالية الأسرية للأسبوع ${weekNumber}.`
+          : `تم إلغاء توثيق الفعالية الأسرية للأسبوع ${weekNumber}.`,
+        nextDone ? 'emerald' : 'amber'
+      );
+      return { ...prev, [key]: nextDone };
+    });
+  };
+
   const resetDemoData = () => {
     const fresh = getDefaultPersistedState();
     setStudents(fresh.students);
@@ -3437,6 +3627,10 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setActiveSemesterId(fresh.activeSemesterId);
     setSeerahDailyAnswers(fresh.seerahDailyAnswers);
     setAnnouncements(fresh.announcements);
+    setMeetingMinutes(fresh.meetingMinutes);
+    setRecurringMeetings(fresh.recurringMeetings);
+    setDailyChallengeCompleted(fresh.dailyChallengeCompleted);
+    setParentFamilyActivityDone(fresh.parentFamilyActivityDone);
     localStorage.removeItem(STORAGE_KEY);
     notify('تمت إعادة ضبط جميع بيانات غراس إلى الحالة الافتراضية.', 'amber');
   };
@@ -3601,6 +3795,16 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         sendAnnouncement,
         deleteAnnouncement,
         markAnnouncementRead,
+        meetingMinutes,
+        recurringMeetings,
+        saveMeetingMinutes,
+        deleteMeetingMinutes,
+        saveRecurringMeeting,
+        removeRecurringMeeting,
+        dailyChallengeCompleted,
+        completeDailyChallenge,
+        parentFamilyActivityDone,
+        toggleParentFamilyActivity,
       }}
     >
       {children}

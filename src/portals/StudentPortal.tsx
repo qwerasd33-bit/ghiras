@@ -14,13 +14,14 @@ import {
   Sprout,
   Star,
   TrendingUp,
+  Trophy,
   X,
 } from 'lucide-react';
-import { MemoryArtwork } from '../components/BadgeIcon';
+import { DailyChallengeCard } from '../components/DailyChallengeCard';
 import { DailySeerahCard } from '../components/DailySeerahCard';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { getStudentRank, useGhiras } from '../context/GhirasContext';
-import { GROUP_MAP, GROUP_MEMORIES } from '../data/seedData';
+import { GROUP_MAP } from '../data/seedData';
 import { GroupProgramType } from '../types/ghiras';
 
 const PROGRAM_TYPE_LABELS: Record<GroupProgramType, string> = {
@@ -86,6 +87,8 @@ export const StudentPortal: React.FC = () => {
     programQuestions,
     programQuestionAnswers,
     answerProgramQuestion,
+    seerahDailyAnswers,
+    dailyChallengeCompleted,
   } = useGhiras();
 
   const [studentTab, setStudentTab] = useState<'journey' | 'calendar'>('journey');
@@ -154,11 +157,85 @@ export const StudentPortal: React.FC = () => {
     [myGroupQuestions, programQuestionAnswers, student.id]
   );
 
-  // Memories strictly for the student's own group only
-  const ownGroupMemories = useMemo(
-    () => GROUP_MEMORIES.filter((m) => m.groupId === student.groupId),
-    [student.groupId]
-  );
+  // Personal Semester Achievements Summary (everything this student personally accomplished)
+  const personalAchievements = useMemo(() => {
+    const doneTasks = student.weeklyTasks.filter((t) => t.completed);
+
+    const doneProgramItems: {
+      key: string;
+      programTitle: string;
+      programType: GroupProgramType;
+      itemTitle: string;
+      weekNumber?: number;
+      points: number;
+      submittedAt: string;
+      hasPhoto: boolean;
+      textResponse?: string;
+    }[] = [];
+
+    myGroupPrograms.forEach((prog) => {
+      prog.items.forEach((item) => {
+        const sub = programSubmissions[`${student.id}:${prog.id}:${item.id}`];
+        if (sub?.completed) {
+          doneProgramItems.push({
+            key: `${prog.id}:${item.id}`,
+            programTitle: prog.title,
+            programType: prog.type,
+            itemTitle: item.title,
+            weekNumber: item.weekNumber,
+            points: item.points,
+            submittedAt: sub.submittedAt,
+            hasPhoto: Boolean(sub.photoProofDataUrl),
+            textResponse: sub.textResponse,
+          });
+        }
+      });
+    });
+
+    const readingItemsDone = doneProgramItems.filter((i) => i.programType === 'reading');
+
+    const solvedQuestions = myGroupQuestions.filter(
+      (q) => programQuestionAnswers[`${student.id}:${q.id}`]?.isCorrect
+    );
+
+    const seerahSolvedDays = Object.values(seerahDailyAnswers).filter(
+      (a) => a.studentId === student.id && a.isCorrect
+    ).length;
+
+    const seerahAnsweredDays = Object.values(seerahDailyAnswers).filter(
+      (a) => a.studentId === student.id
+    ).length;
+
+    const challengesDoneDays = Object.keys(dailyChallengeCompleted).filter((k) =>
+      k.startsWith(`${student.id}:`)
+    ).length;
+
+    const totalCount =
+      doneTasks.length +
+      doneProgramItems.length +
+      solvedQuestions.length +
+      seerahAnsweredDays +
+      challengesDoneDays;
+
+    return {
+      doneTasks,
+      doneProgramItems,
+      readingItemsDone,
+      solvedQuestions,
+      seerahSolvedDays,
+      seerahAnsweredDays,
+      challengesDoneDays,
+      totalCount,
+    };
+  }, [
+    student,
+    myGroupPrograms,
+    programSubmissions,
+    myGroupQuestions,
+    programQuestionAnswers,
+    seerahDailyAnswers,
+    dailyChallengeCompleted,
+  ]);
 
   const handleProofFileChange = async (
     key: string,
@@ -373,10 +450,13 @@ export const StudentPortal: React.FC = () => {
 
       {/* Main Two-Column Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Right Column (7 cols): Daily Seerah Quiz + Program Questions + Interactive Group Programs */}
+        {/* Right Column (7 cols): Daily Seerah Quiz + Daily Challenge + Program Questions + Interactive Group Programs */}
         <div className="lg:col-span-7 space-y-6">
           {/* Daily Seerah Question Card (Disabled on Saturday, +2 pts, Difficulty by Group Level) */}
           <DailySeerahCard student={student} />
+
+          {/* Daily Interactive Challenge Card (Riddle / Scramble / Memory Game) */}
+          <DailyChallengeCard student={student} />
 
           {/* Supervisor Program Questions Card */}
           {myGroupQuestions.length > 0 && (
@@ -985,36 +1065,192 @@ export const StudentPortal: React.FC = () => {
           )}
         </div>
 
-        {/* Left Column (5 cols): Group Memories Archive (STRICTLY student's own group only) */}
+        {/* Left Column (5 cols): Personal Semester Achievements Journal */}
         <div className="lg:col-span-5 space-y-6">
-          <section className="glass-panel rounded-3xl p-6 sm:p-7">
-            <div className="pb-5 border-b glass-divider">
-              <h3 className="font-display font-bold text-xl text-[#0b261d]">
-                ذكريات وإنجازات مجموعة {group.name}
-              </h3>
-              <p className="text-sm text-[#466357] mt-0.5">
-                محطات مضيئة خاصة بمجموعتك في مشروع غراس
-              </p>
+          <section className="glass-panel rounded-3xl p-6 sm:p-7 space-y-5">
+            <div className="pb-4 border-b glass-divider flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display font-bold text-xl text-[#0b261d] flex items-center gap-2">
+                  <Trophy size={20} className="text-amber-600" />
+                  <span>حصاد إنجازاتي هذا الفصل</span>
+                </h3>
+                <p className="text-sm text-[#466357] mt-0.5">
+                  سجلّك الشخصي لكل ما أنجزته من مهام وبرامج وقراءة وتحديات
+                </p>
+              </div>
+              <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-amber-500/15 text-amber-950 border border-amber-600/25 tabular-nums shrink-0">
+                {personalAchievements.totalCount} إنجاز
+              </span>
             </div>
 
-            <div className="space-y-5 mt-5">
-              {ownGroupMemories.map((memory) => (
-                <article key={memory.id} className="space-y-2.5">
-                  <MemoryArtwork theme={memory.theme} metric={memory.metric} />
-                  <div className="px-1">
-                    <div className="flex items-center gap-2 text-xs text-[#4a695c]">
-                      <span className="font-bold text-emerald-800">
-                        مجموعة {GROUP_MAP[memory.groupId].name}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{memory.dateLabel}</span>
-                    </div>
-                    <h4 className="font-bold text-base text-[#0b261d] mt-1">{memory.title}</h4>
-                    <p className="text-sm text-[#4a695c] leading-relaxed mt-0.5">{memory.caption}</p>
-                  </div>
-                </article>
-              ))}
+            {/* Individual KPI Grid */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl bg-emerald-50/80 border border-emerald-700/15 p-3 text-center">
+                <span className="text-[11px] font-bold text-emerald-900 block">مقدار القراءة</span>
+                <span className="font-display font-extrabold text-2xl text-[#0b261d] tabular-nums">
+                  {personalAchievements.readingItemsDone.length}
+                </span>
+                <span className="text-[10px] font-medium text-[#4a695c] block">
+                  ورد / مادة مقروءة
+                </span>
+              </div>
+
+              <div className="rounded-2xl bg-white/75 border border-white p-3 text-center">
+                <span className="text-[11px] font-bold text-[#1b3a2e] block">برامج المجموعة</span>
+                <span className="font-display font-extrabold text-2xl text-[#0b261d] tabular-nums">
+                  {personalAchievements.doneProgramItems.length}
+                </span>
+                <span className="text-[10px] font-medium text-[#4a695c] block">عنصر مكتمل</span>
+              </div>
+
+              <div className="rounded-2xl bg-white/75 border border-white p-3 text-center">
+                <span className="text-[11px] font-bold text-[#1b3a2e] block">المهام الأسبوعية</span>
+                <span className="font-display font-extrabold text-2xl text-[#0b261d] tabular-nums">
+                  {personalAchievements.doneTasks.length}
+                </span>
+                <span className="text-[10px] font-medium text-[#4a695c] block">مهمة منجزة</span>
+              </div>
+
+              <div className="rounded-2xl bg-amber-50/80 border border-amber-600/20 p-3 text-center">
+                <span className="text-[11px] font-bold text-amber-950 block">السيرة والتحديات</span>
+                <span className="font-display font-extrabold text-2xl text-[#0b261d] tabular-nums">
+                  {personalAchievements.seerahSolvedDays +
+                    personalAchievements.challengesDoneDays +
+                    personalAchievements.solvedQuestions.length}
+                </span>
+                <span className="text-[10px] font-medium text-[#4a695c] block">
+                  إجابة وتحدٍّ ناجح
+                </span>
+              </div>
             </div>
+
+            {personalAchievements.totalCount === 0 ? (
+              <div className="rounded-2xl bg-white/55 border border-white/80 p-7 text-center space-y-2">
+                <Sprout size={30} className="mx-auto text-emerald-700/55" />
+                <p className="font-bold text-sm text-[#0b261d]">بداية مشرقة تنتظرك!</p>
+                <p className="text-xs text-[#4a695c] leading-relaxed">
+                  كل مهمة تنجزها أو ورد تقرؤه أو سؤال تجيب عليه أو تحدٍّ تحلّه سيُوثَّق هنا باسمك طوال الفصل الدراسي.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4 max-h-[560px] overflow-y-auto pl-1">
+                {/* Reading & Program Achievements */}
+                {personalAchievements.doneProgramItems.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+                      <BookOpen size={14} />
+                      <span>ما أنجزته من برامج المجموعة والقراءة ({personalAchievements.doneProgramItems.length})</span>
+                    </h4>
+                    <div className="space-y-2">
+                      {personalAchievements.doneProgramItems.map((item) => (
+                        <div
+                          key={item.key}
+                          className="rounded-xl bg-emerald-50/70 border border-emerald-700/15 p-3 space-y-1"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-extrabold text-emerald-800 block">
+                                {PROGRAM_TYPE_LABELS[item.programType]} · {item.programTitle}
+                                {item.weekNumber ? ` · أسبوع ${item.weekNumber}` : ''}
+                              </span>
+                              <p className="text-xs sm:text-sm font-bold text-[#0b261d]">
+                                {item.itemTitle}
+                              </p>
+                            </div>
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-700 text-white shrink-0 tabular-nums">
+                              +{item.points}
+                            </span>
+                          </div>
+                          {item.textResponse && (
+                            <p className="text-[11px] text-[#355548] line-clamp-2">
+                              «{item.textResponse}»
+                            </p>
+                          )}
+                          <div className="flex items-center gap-2 text-[10px] text-[#567165]">
+                            <CheckCircle2 size={11} className="text-emerald-700" />
+                            <span>{item.submittedAt}</span>
+                            {item.hasPhoto && <span>· مرفق صورة إثبات</span>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Weekly Tasks Done */}
+                {personalAchievements.doneTasks.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-extrabold text-[#1b3a2e] flex items-center gap-1.5">
+                      <CheckCircle2 size={14} className="text-emerald-700" />
+                      <span>المهام الأسبوعية المنجزة ({personalAchievements.doneTasks.length})</span>
+                    </h4>
+                    <div className="space-y-1.5">
+                      {personalAchievements.doneTasks.map((t) => (
+                        <div
+                          key={t.id}
+                          className="rounded-xl bg-white/80 border border-white px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#0b261d] truncate">{t.title}</p>
+                            <span className="text-[10px] text-[#567165]">{t.valueCategory}</span>
+                          </div>
+                          <span className="text-[10px] font-extrabold text-emerald-800 shrink-0 tabular-nums">
+                            +{t.points}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Program Questions Solved */}
+                {personalAchievements.solvedQuestions.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-extrabold text-[#1b3a2e] flex items-center gap-1.5">
+                      <HelpCircle size={14} className="text-sky-700" />
+                      <span>أسئلة البرنامج المجابة ({personalAchievements.solvedQuestions.length})</span>
+                    </h4>
+                    <div className="space-y-1.5">
+                      {personalAchievements.solvedQuestions.map((q) => (
+                        <div
+                          key={q.id}
+                          className="rounded-xl bg-sky-50/70 border border-sky-600/15 px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <p className="text-xs font-bold text-[#0b261d] line-clamp-1">{q.prompt}</p>
+                          <span className="text-[10px] font-extrabold text-sky-900 shrink-0 tabular-nums">
+                            +{q.points}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Daily Seerah & Daily Challenges Summary */}
+                {(personalAchievements.seerahAnsweredDays > 0 ||
+                  personalAchievements.challengesDoneDays > 0) && (
+                  <div className="rounded-2xl bg-amber-50/75 border border-amber-600/20 p-3.5 space-y-1.5 text-xs font-bold text-amber-950">
+                    <p className="flex items-center gap-1.5">
+                      <Sparkles size={14} className="text-amber-700" />
+                      <span>الاستمرارية اليومية</span>
+                    </p>
+                    {personalAchievements.seerahAnsweredDays > 0 && (
+                      <p className="text-[11px] font-semibold text-[#355548] tabular-nums">
+                        • أجبت على سؤال السيرة في {personalAchievements.seerahAnsweredDays}{' '}
+                        {personalAchievements.seerahAnsweredDays === 1 ? 'يوم' : 'أيام'} (منها{' '}
+                        {personalAchievements.seerahSolvedDays} صحيحة)
+                      </p>
+                    )}
+                    {personalAchievements.challengesDoneDays > 0 && (
+                      <p className="text-[11px] font-semibold text-[#355548] tabular-nums">
+                        • أكملت التحدي اليومي في {personalAchievements.challengesDoneDays}{' '}
+                        {personalAchievements.challengesDoneDays === 1 ? 'يوم' : 'أيام'}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         </div>
       </div>

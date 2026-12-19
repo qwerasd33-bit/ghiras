@@ -10,6 +10,7 @@ import {
   Compass,
   Eye,
   EyeOff,
+  FileText,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -44,6 +45,7 @@ import { AdminSemestersTab } from '../components/AdminSemestersTab';
 import { AdminTripsTab } from '../components/AdminTripsTab';
 import { CurriculumExcelUploader } from '../components/CurriculumExcelUploader';
 import { MasterScheduleMatrix } from '../components/MasterScheduleMatrix';
+import { MeetingsManager } from '../components/MeetingsManager';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { StudentSocialProfileModal } from '../components/StudentSocialProfileModal';
 import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
@@ -122,6 +124,7 @@ export const AdminPortal: React.FC = () => {
     switchSemester,
     importCurriculumBagFromExcel,
     announcements,
+    meetingMinutes,
   } = useGhiras();
 
   const pendingTripsCount = useMemo(
@@ -141,6 +144,7 @@ export const AdminPortal: React.FC = () => {
     | 'trips'
     | 'weekly_media'
     | 'announcements'
+    | 'meetings'
     | 'finance'
     | 'directory'
   >('overview');
@@ -536,6 +540,11 @@ export const AdminPortal: React.FC = () => {
                   id: 'announcements',
                   label: `الإعلانات${announcements.length > 0 ? ` (${announcements.length})` : ''}`,
                   icon: Megaphone,
+                },
+                {
+                  id: 'meetings',
+                  label: `الاجتماعات${meetingMinutes.length > 0 ? ` (${meetingMinutes.length})` : ''}`,
+                  icon: FileText,
                 },
                 {
                   id: 'semesters',
@@ -1813,6 +1822,9 @@ export const AdminPortal: React.FC = () => {
 
       {/* TAB 4.9: Targeted Personalized Announcements (الإعلانات) */}
       {adminTab === 'announcements' && <AdminAnnouncementsTab />}
+
+      {/* TAB 4.95: Groups & Committee Meetings Minutes Oversight */}
+      {adminTab === 'meetings' && <MeetingsManager adminOverview />}
 
       {/* TAB 5: Finance System Directly Inside Admin Portal */}
       {adminTab === 'finance' && <FinancePortal />}
