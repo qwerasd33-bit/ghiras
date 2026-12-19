@@ -16,6 +16,7 @@ import {
   DESIGNER_PHONE,
   GROUP_MAP,
   GROUPS,
+  INITIAL_CALENDAR_EVENTS,
   INITIAL_COMPETITIONS,
   INITIAL_DESIGN_REQUESTS,
   INITIAL_FINANCE_TRANSACTIONS,
@@ -25,19 +26,24 @@ import {
   INITIAL_POINT_CRITERIA,
   INITIAL_POINT_LOGS,
   INITIAL_POINTS_RULES,
+  INITIAL_PROGRAM_QUESTIONS,
   INITIAL_PURCHASE_REQUESTS,
   INITIAL_SCHEDULE_GRID,
+  INITIAL_SEMESTER_CALENDAR_CONFIG,
   INITIAL_STUDENTS,
   INITIAL_TRIP_PLANS,
   MAX_COMPETITIONS_PER_SLOT,
   QABAS_MAJD_GROUP_IDS,
 } from '../data/seedData';
 import {
+  AnnouncementMessage,
+  AnnouncementRecipient,
   AttendanceStatus,
   AuthSession,
   BadgeId,
   CommitteeCompetition,
   CompetitionType,
+  CreateNewSemesterPayload,
   CurriculumGoal,
   DesignRequest,
   DesignStatus,
@@ -48,16 +54,20 @@ import {
   GroupCurriculumPlan,
   GroupId,
   GroupProgram,
+  GroupProgramItem,
   GroupTripPlan,
   InvoiceStatus,
   ParentContactRecord,
   ParentMessage,
   PedagogicalNote,
   PlanApprovalStatus,
+  PlanImpactRating,
   PointCriterion,
   PointLog,
   PointsProgramRules,
   ProgramEvaluation,
+  ProgramQuestion,
+  ProgramQuestionAnswer,
   ProgramSlotType,
   PurchaseRequest,
   PurchaseStatus,
@@ -65,6 +75,11 @@ import {
   ScheduleCellEntry,
   ScheduleFieldId,
   ScheduleGridMap,
+  SeerahDailyAnswer,
+  SemesterArchiveSnapshot,
+  SemesterCalendarConfig,
+  SemesterCalendarEvent,
+  SemesterStudentSnapshot,
   StageId,
   Student,
   StudentProgramSubmission,
@@ -77,10 +92,21 @@ import {
   TripCostTemplate,
   ValueCategory,
   WeeklyAttendanceMap,
+  WeeklyMediaSummary,
   WeeklyPartnershipCard,
 } from '../types/ghiras';
+import {
+  getDailySeerahQuestion,
+  getLocalDateKey,
+  isProgramDaySaturday,
+  SEERAH_DAILY_POINTS,
+} from '../data/seerahQuestions';
 import { generateNonSequentialPin } from '../data/studentsRoster';
 import { STUDENT_PHOTO_MAP } from '../data/studentPhotos';
+import {
+  getSafeInstagramExternalUrl,
+  getSafeYouTubeExternalUrl,
+} from '../utils/mediaEmbeds';
 import { evaluateStudentAttendanceAlerts } from '../utils/studentAlerts';
 
 const STORAGE_KEY = 'ghiras_takween_state_v7';
@@ -112,10 +138,19 @@ interface PersistedState {
   completedToolkitByGroup: Record<string, boolean>;
   groupPrograms: GroupProgram[];
   programSubmissions: Record<string, StudentProgramSubmission>;
+  programQuestions: ProgramQuestion[];
+  programQuestionAnswers: Record<string, ProgramQuestionAnswer>;
+  weeklyMediaSummaries: Record<string, WeeklyMediaSummary>;
   approvedSchedules: Record<string, boolean>;
   designerPhone: string;
   tripPlans: GroupTripPlan[];
   tripCostTemplates: TripCostTemplate[];
+  calendarConfig: SemesterCalendarConfig;
+  calendarEvents: SemesterCalendarEvent[];
+  semesters: SemesterArchiveSnapshot[];
+  activeSemesterId: string;
+  seerahDailyAnswers: Record<string, SeerahDailyAnswer>;
+  announcements: AnnouncementMessage[];
 }
 
 interface AwardPointsPayload {
@@ -322,13 +357,15 @@ interface GhirasContextValue {
   // Supervisor-Created Interactive Student Programs
   groupPrograms: GroupProgram[];
   addGroupProgram: (payload: Omit<GroupProgram, 'id' | 'createdAt'>) => void;
+  appendGroupProgramItem: (programId: string, item: Omit<GroupProgramItem, 'id'>) => void;
+  deleteGroupProgramItem: (programId: string, itemId: string) => void;
   deleteGroupProgram: (programId: string) => void;
   programSubmissions: Record<string, StudentProgramSubmission>;
   submitProgramItem: (
     studentId: string,
     programId: string,
     itemId: string,
-    payload: { photoProofDataUrl?: string; textResponse?: string }
+    payload: { photoProofDataUrl?: string; textResponse?: string; readingAnswers?: string[] }
   ) => void;
   unsubmitProgramItem: (studentId: string, programId: string, itemId: string) => void;
 
@@ -337,6 +374,31 @@ interface GhirasContextValue {
   isScheduleApproved: (weekNumber: number, groupId: GroupId) => boolean;
   toggleScheduleApproval: (weekNumber: number, groupId: GroupId) => void;
   setAllSchedulesApprovalForWeek: (weekNumber: number, approved: boolean) => void;
+
+  // Supervisor Program Questions (أسئلة حول البرنامج)
+  programQuestions: ProgramQuestion[];
+  programQuestionAnswers: Record<string, ProgramQuestionAnswer>;
+  addProgramQuestion: (payload: Omit<ProgramQuestion, 'id' | 'createdAt'>) => void;
+  deleteProgramQuestion: (questionId: string) => void;
+  answerProgramQuestion: (
+    studentId: string,
+    questionId: string,
+    payload: { selectedOptionIndex?: number; textAnswer?: string }
+  ) => { correct: boolean; pointsAwarded: number; alreadyAnswered?: boolean };
+
+  // Weekly Meeting Media Summaries (يوتيوب وإنستغرام الأسبوعي لولي الأمر)
+  weeklyMediaSummaries: Record<string, WeeklyMediaSummary>;
+  getWeeklyMediaSummary: (weekNumber: number) => WeeklyMediaSummary | null;
+  saveWeeklyMediaSummary: (
+    weekNumber: number,
+    payload: {
+      youtubeUrl?: string;
+      youtubeTitle?: string;
+      instagramUrl?: string;
+      instagramCaption?: string;
+    }
+  ) => void;
+  clearWeeklyMediaSummary: (weekNumber: number) => void;
 
   // Designer WhatsApp Phone (Support Services)
   designerPhone: string;
@@ -354,8 +416,43 @@ interface GhirasContextValue {
   updateTripCostTemplate: (templateId: string, patch: Partial<Omit<TripCostTemplate, 'id'>>) => void;
   deleteTripCostTemplate: (templateId: string) => void;
 
+  // Full-Semester Calendar (الروزنامة الفصلية)
+  calendarConfig: SemesterCalendarConfig;
+  calendarEvents: SemesterCalendarEvent[];
+  updateCalendarConfig: (patch: Partial<SemesterCalendarConfig>) => void;
+  toggleCalendarProgramSaturday: (isoDate: string) => void;
+  addCalendarEvent: (payload: Omit<SemesterCalendarEvent, 'id' | 'createdBy'>) => void;
+  updateCalendarEvent: (
+    eventId: string,
+    patch: Partial<Omit<SemesterCalendarEvent, 'id'>>
+  ) => void;
+  deleteCalendarEvent: (eventId: string) => void;
+
+  // Multi-Semester Management & Excel Curriculum Bag Import (إدارة الفصول والحقائب)
+  semesters: SemesterArchiveSnapshot[];
+  activeSemesterId: string;
+  activeSemester: SemesterArchiveSnapshot;
+  createNewSemester: (payload: CreateNewSemesterPayload) => void;
+  switchSemester: (semesterId: string) => void;
+  importCurriculumBagFromExcel: (
+    goals: CurriculumGoal[],
+    mode: 'replace' | 'append',
+    bagName?: string
+  ) => void;
+  renameActiveCurriculumBag: (bagName: string) => void;
+
   awardPoints: (payload: AwardPointsPayload) => void;
   addPedagogicalNote: (payload: AddNotePayload) => void;
+  addNoteFollowUpPlan: (
+    noteId: string,
+    payload: { trait: string; kind: 'positive' | 'negative'; plan: string }
+  ) => void;
+  setNoteTraitImpact: (
+    noteId: string,
+    traitIndex: number,
+    rating: PlanImpactRating | undefined
+  ) => void;
+  setNoteTreatmentImpact: (noteId: string, rating: PlanImpactRating | undefined) => void;
   toggleNoteTreatmentCompleted: (noteId: string) => void;
   toggleNoteTraitCompleted: (noteId: string, traitIndex: number) => void;
   toggleHomeActivity: (studentId: string) => void;
@@ -366,11 +463,157 @@ interface GhirasContextValue {
   addStudent: (payload: AddStudentPayload) => void;
   resetDemoData: () => void;
   getStudentEffectiveAttendance: (student: Student) => number;
+  getStudentAttendanceStreak: (student: Student) => number;
+
+  // Daily Seerah Quiz (سؤال السيرة النبوية اليومي)
+  seerahDailyAnswers: Record<string, SeerahDailyAnswer>;
+  answerDailySeerahQuestion: (
+    studentId: string,
+    selectedOptionIndex: number
+  ) => {
+    correct: boolean;
+    pointsAwarded: number;
+    alreadyAnswered?: boolean;
+    blockedSaturday?: boolean;
+  };
+
+  // Targeted Personalized Announcements (الإعلانات والرسائل المنبثقة)
+  announcements: AnnouncementMessage[];
+  sendAnnouncement: (payload: {
+    title: string;
+    bodyTemplate: string;
+    recipients: AnnouncementRecipient[];
+  }) => void;
+  deleteAnnouncement: (announcementId: string) => void;
+  markAnnouncementRead: (announcementId: string, recipientKey: string) => void;
 }
 
 const GhirasContext = createContext<GhirasContextValue | null>(null);
 
+function extractStudentSnapshots(list: Student[]): Record<string, SemesterStudentSnapshot> {
+  const map: Record<string, SemesterStudentSnapshot> = {};
+  list.forEach((s) => {
+    map[s.id] = {
+      points: s.points,
+      feeStatus: s.feeStatus,
+      feeAmount: s.feeAmount,
+      feePaidDate: s.feePaidDate,
+      recordedSessionsAttended: s.recordedSessionsAttended,
+      recordedSessionsTotal: s.recordedSessionsTotal,
+      baseAttendanceRate: s.baseAttendanceRate,
+      recentAttendance: [...s.recentAttendance],
+      todayAttendance: s.todayAttendance,
+      weeklyTasks: s.weeklyTasks.map((t) => ({ ...t })),
+      homeActivityDone: s.homeActivityDone,
+      honored: s.honored,
+      honorTitle: s.honorTitle,
+    };
+  });
+  return map;
+}
+
+function applyStudentSnapshots(
+  list: Student[],
+  snaps: Record<string, SemesterStudentSnapshot>
+): Student[] {
+  return list.map((s) => {
+    const snap = snaps[s.id];
+    if (!snap) {
+      return {
+        ...s,
+        points: 0,
+        feeStatus: 'unpaid',
+        feePaidDate: undefined,
+        recordedSessionsAttended: 0,
+        recordedSessionsTotal: 0,
+        baseAttendanceRate: 100,
+        recentAttendance: [],
+        todayAttendance: undefined,
+        weeklyTasks: [],
+        homeActivityDone: false,
+        honored: false,
+      };
+    }
+    return {
+      ...s,
+      points: snap.points,
+      feeStatus: snap.feeStatus,
+      feeAmount: snap.feeAmount,
+      feePaidDate: snap.feePaidDate,
+      recordedSessionsAttended: snap.recordedSessionsAttended,
+      recordedSessionsTotal: snap.recordedSessionsTotal,
+      baseAttendanceRate: snap.baseAttendanceRate,
+      recentAttendance: [...snap.recentAttendance],
+      todayAttendance: snap.todayAttendance,
+      weeklyTasks: snap.weeklyTasks.map((t) => ({ ...t })),
+      homeActivityDone: snap.homeActivityDone,
+      honored: snap.honored,
+      honorTitle: snap.honorTitle,
+    };
+  });
+}
+
+function buildEmptyCurriculumPlans(): Record<GroupId, GroupCurriculumPlan> {
+  return GROUPS.reduce<Record<GroupId, GroupCurriculumPlan>>((acc, g) => {
+    acc[g.id] = {
+      groupId: g.id,
+      status: 'draft',
+      assignments: {},
+    };
+    return acc;
+  }, {} as Record<GroupId, GroupCurriculumPlan>);
+}
+
 function getDefaultPersistedState(): PersistedState {
+  const defaultApprovedSchedules = GROUPS.reduce<Record<string, boolean>>((acc, g) => {
+    acc[`1:${g.id}`] = true;
+    return acc;
+  }, {});
+  const initialPlans = buildInitialOfficialCurriculumPlans();
+  const initialSupAtt = buildInitialSupervisorAttendance();
+  const initialSemesterId = 'sem-1448-2';
+
+  const initialSemesterSnapshot: SemesterArchiveSnapshot = {
+    id: initialSemesterId,
+    name: 'الفصل الدراسي الثاني ١٤٤٨هـ',
+    academicYear: '١٤٤٨هـ / ٢٠٢٧م',
+    startDate: INITIAL_SEMESTER_CALENDAR_CONFIG.startDate,
+    endDate: INITIAL_SEMESTER_CALENDAR_CONFIG.endDate,
+    createdAt: 'رجب ١٤٤٨هـ',
+    isArchived: false,
+    curriculumBagName: 'الحقيبة الرسمية — الفصل الثاني ١٤٤٨هـ',
+    semesterWeeks: DEFAULT_SEMESTER_WEEKS,
+    activeWeek: 1,
+    curriculumGoals: OFFICIAL_CURRICULUM_GOALS,
+    curriculumPlans: initialPlans,
+    timeSlots: DEFAULT_TIME_SLOTS,
+    scheduleGrid: INITIAL_SCHEDULE_GRID,
+    approvedSchedules: defaultApprovedSchedules,
+    competitions: INITIAL_COMPETITIONS,
+    notes: INITIAL_NOTES,
+    pointLogs: INITIAL_POINT_LOGS,
+    messages: INITIAL_MESSAGES,
+    invoices: INITIAL_INVOICES,
+    financeTransactions: INITIAL_FINANCE_TRANSACTIONS,
+    purchaseRequests: INITIAL_PURCHASE_REQUESTS,
+    designRequests: INITIAL_DESIGN_REQUESTS,
+    supervisorAttendance: initialSupAtt,
+    weeklyAttendance: {},
+    programEvaluations: [],
+    parentContactedLog: {},
+    weeklyPartnershipCards: {},
+    completedToolkitByGroup: {},
+    groupPrograms: [],
+    programSubmissions: {},
+    programQuestions: INITIAL_PROGRAM_QUESTIONS,
+    programQuestionAnswers: {},
+    weeklyMediaSummaries: {},
+    tripPlans: INITIAL_TRIP_PLANS,
+    calendarConfig: INITIAL_SEMESTER_CALENDAR_CONFIG,
+    calendarEvents: INITIAL_CALENDAR_EVENTS,
+    studentSnapshots: extractStudentSnapshots(INITIAL_STUDENTS),
+  };
+
   return {
     students: INITIAL_STUDENTS,
     notes: INITIAL_NOTES,
@@ -379,7 +622,7 @@ function getDefaultPersistedState(): PersistedState {
     semesterWeeks: DEFAULT_SEMESTER_WEEKS,
     activeWeek: 1,
     curriculumGoals: OFFICIAL_CURRICULUM_GOALS,
-    curriculumPlans: buildInitialOfficialCurriculumPlans(),
+    curriculumPlans: initialPlans,
     timeSlots: DEFAULT_TIME_SLOTS,
     scheduleGrid: INITIAL_SCHEDULE_GRID,
     competitions: INITIAL_COMPETITIONS,
@@ -389,7 +632,7 @@ function getDefaultPersistedState(): PersistedState {
     financeTransactions: INITIAL_FINANCE_TRANSACTIONS,
     purchaseRequests: INITIAL_PURCHASE_REQUESTS,
     designRequests: INITIAL_DESIGN_REQUESTS,
-    supervisorAttendance: buildInitialSupervisorAttendance(),
+    supervisorAttendance: initialSupAtt,
     weeklyAttendance: {},
     programEvaluations: [],
     parentContactedLog: {},
@@ -398,13 +641,19 @@ function getDefaultPersistedState(): PersistedState {
     completedToolkitByGroup: {},
     groupPrograms: [],
     programSubmissions: {},
-    approvedSchedules: GROUPS.reduce<Record<string, boolean>>((acc, g) => {
-      acc[`1:${g.id}`] = true;
-      return acc;
-    }, {}),
+    programQuestions: INITIAL_PROGRAM_QUESTIONS,
+    programQuestionAnswers: {},
+    weeklyMediaSummaries: {},
+    approvedSchedules: defaultApprovedSchedules,
     designerPhone: DESIGNER_PHONE,
     tripPlans: INITIAL_TRIP_PLANS,
     tripCostTemplates: DEFAULT_TRIP_COST_TEMPLATES,
+    calendarConfig: INITIAL_SEMESTER_CALENDAR_CONFIG,
+    calendarEvents: INITIAL_CALENDAR_EVENTS,
+    semesters: [initialSemesterSnapshot],
+    activeSemesterId: initialSemesterId,
+    seerahDailyAnswers: {},
+    announcements: [],
   };
 }
 
@@ -481,6 +730,17 @@ function loadInitialState(): PersistedState {
             ? parsed.groupPrograms
             : defaults.groupPrograms,
           programSubmissions: parsed.programSubmissions ?? defaults.programSubmissions,
+          programQuestions: Array.isArray(parsed.programQuestions)
+            ? parsed.programQuestions
+            : defaults.programQuestions,
+          programQuestionAnswers:
+            parsed.programQuestionAnswers && typeof parsed.programQuestionAnswers === 'object'
+              ? parsed.programQuestionAnswers
+              : defaults.programQuestionAnswers,
+          weeklyMediaSummaries:
+            parsed.weeklyMediaSummaries && typeof parsed.weeklyMediaSummaries === 'object'
+              ? parsed.weeklyMediaSummaries
+              : defaults.weeklyMediaSummaries,
           approvedSchedules: parsed.approvedSchedules ?? defaults.approvedSchedules,
           designerPhone:
             typeof parsed.designerPhone === 'string' && parsed.designerPhone.trim()
@@ -491,6 +751,45 @@ function loadInitialState(): PersistedState {
             Array.isArray(parsed.tripCostTemplates) && parsed.tripCostTemplates.length > 0
               ? parsed.tripCostTemplates
               : defaults.tripCostTemplates,
+          calendarConfig: parsed.calendarConfig
+            ? {
+                ...defaults.calendarConfig,
+                ...parsed.calendarConfig,
+                semesterTitle:
+                  typeof parsed.calendarConfig.semesterTitle === 'string'
+                    ? parsed.calendarConfig.semesterTitle
+                        .replace(/\s*\([^)]*(?:يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر)[^)]*\)\s*/g, ' ')
+                        .trim() || defaults.calendarConfig.semesterTitle
+                    : defaults.calendarConfig.semesterTitle,
+                disabledProgramSaturdays: Array.isArray(
+                  parsed.calendarConfig.disabledProgramSaturdays
+                )
+                  ? parsed.calendarConfig.disabledProgramSaturdays
+                  : defaults.calendarConfig.disabledProgramSaturdays,
+              }
+            : defaults.calendarConfig,
+          calendarEvents: Array.isArray(parsed.calendarEvents)
+            ? parsed.calendarEvents
+            : defaults.calendarEvents,
+          semesters:
+            Array.isArray(parsed.semesters) && parsed.semesters.length > 0
+              ? parsed.semesters
+              : defaults.semesters,
+          activeSemesterId:
+            typeof parsed.activeSemesterId === 'string' &&
+            Array.isArray(parsed.semesters) &&
+            parsed.semesters.some((s) => s.id === parsed.activeSemesterId)
+              ? parsed.activeSemesterId
+              : Array.isArray(parsed.semesters) && parsed.semesters.length > 0
+              ? parsed.semesters[0].id
+              : defaults.activeSemesterId,
+          seerahDailyAnswers:
+            parsed.seerahDailyAnswers && typeof parsed.seerahDailyAnswers === 'object'
+              ? parsed.seerahDailyAnswers
+              : defaults.seerahDailyAnswers,
+          announcements: Array.isArray(parsed.announcements)
+            ? parsed.announcements
+            : defaults.announcements,
         };
       }
     }
@@ -590,6 +889,15 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [programSubmissions, setProgramSubmissions] = useState<
     Record<string, StudentProgramSubmission>
   >(initial.programSubmissions);
+  const [programQuestions, setProgramQuestions] = useState<ProgramQuestion[]>(
+    initial.programQuestions
+  );
+  const [programQuestionAnswers, setProgramQuestionAnswers] = useState<
+    Record<string, ProgramQuestionAnswer>
+  >(initial.programQuestionAnswers);
+  const [weeklyMediaSummaries, setWeeklyMediaSummaries] = useState<
+    Record<string, WeeklyMediaSummary>
+  >(initial.weeklyMediaSummaries);
   const [approvedSchedules, setApprovedSchedules] = useState<Record<string, boolean>>(
     initial.approvedSchedules
   );
@@ -597,6 +905,20 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [tripPlans, setTripPlans] = useState<GroupTripPlan[]>(initial.tripPlans);
   const [tripCostTemplates, setTripCostTemplates] = useState<TripCostTemplate[]>(
     initial.tripCostTemplates
+  );
+  const [calendarConfig, setCalendarConfigState] = useState<SemesterCalendarConfig>(
+    initial.calendarConfig
+  );
+  const [calendarEvents, setCalendarEvents] = useState<SemesterCalendarEvent[]>(
+    initial.calendarEvents
+  );
+  const [semesters, setSemesters] = useState<SemesterArchiveSnapshot[]>(initial.semesters);
+  const [activeSemesterId, setActiveSemesterId] = useState<string>(initial.activeSemesterId);
+  const [seerahDailyAnswers, setSeerahDailyAnswers] = useState<
+    Record<string, SeerahDailyAnswer>
+  >(initial.seerahDailyAnswers);
+  const [announcements, setAnnouncements] = useState<AnnouncementMessage[]>(
+    initial.announcements
   );
 
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
@@ -635,10 +957,26 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         completedToolkitByGroup,
         groupPrograms,
         programSubmissions,
+        programQuestions,
+        programQuestionAnswers,
+        weeklyMediaSummaries,
         approvedSchedules,
         designerPhone,
         tripPlans,
         tripCostTemplates,
+        calendarConfig,
+        calendarEvents,
+        semesters: semesters.map((sem) => ({
+          ...sem,
+          invoices: sem.invoices.map((inv) =>
+            inv.imageDataUrl && inv.imageDataUrl.length > 250000
+              ? { ...inv, imageDataUrl: undefined }
+              : inv
+          ),
+        })),
+        activeSemesterId,
+        seerahDailyAnswers,
+        announcements,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -671,10 +1009,19 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     completedToolkitByGroup,
     groupPrograms,
     programSubmissions,
+    programQuestions,
+    programQuestionAnswers,
+    weeklyMediaSummaries,
     approvedSchedules,
     designerPhone,
     tripPlans,
     tripCostTemplates,
+    calendarConfig,
+    calendarEvents,
+    semesters,
+    activeSemesterId,
+    seerahDailyAnswers,
+    announcements,
   ]);
 
   const dismissToast = (id: string) => {
@@ -1272,6 +1619,36 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Math.max(0, Math.min(100, Math.round((attended / Math.max(1, total)) * 100)));
   };
 
+  const getStudentAttendanceStreak = (student: Student): number => {
+    let streak = 0;
+    let sawAbsent = false;
+
+    // Walk backwards from active week through week 1
+    for (let w = activeWeek; w >= 1; w--) {
+      const status = weeklyAttendance[`${w}:${student.id}`];
+      if (!status) {
+        // Ignore current unmarked week; stop only if we already counted a newer marked week or keep checking
+        continue;
+      }
+      if (status === 'absent') {
+        sawAbsent = true;
+        break;
+      }
+      streak += 1;
+    }
+
+    // If no absence stopped the streak inside weeklyAttendance, continue backwards through recentAttendance
+    if (!sawAbsent && Array.isArray(student.recentAttendance)) {
+      for (let i = student.recentAttendance.length - 1; i >= 0; i--) {
+        const status = student.recentAttendance[i];
+        if (status === 'absent') break;
+        streak += 1;
+      }
+    }
+
+    return streak;
+  };
+
   const toggleTaskCompletion = (studentId: string, taskId: string) => {
     let feedbackMsg = '';
     setStudents((prev) =>
@@ -1708,6 +2085,30 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
+  const appendGroupProgramItem = (programId: string, item: Omit<GroupProgramItem, 'id'>) => {
+    const newItem: GroupProgramItem = {
+      ...item,
+      id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: item.title.trim(),
+      description: item.description?.trim() || undefined,
+      readingQuestions: item.readingQuestions?.map((q) => q.trim()).filter(Boolean),
+      points: Math.max(5, Number(item.points) || 15),
+    };
+    setGroupPrograms((prev) =>
+      prev.map((p) => (p.id === programId ? { ...p, items: [...p.items, newItem] } : p))
+    );
+    notify(`تمت إضافة «${newItem.title}» إلى البرنامج المنشور وتحديثه لدى الطلاب.`);
+  };
+
+  const deleteGroupProgramItem = (programId: string, itemId: string) => {
+    setGroupPrograms((prev) =>
+      prev.map((p) =>
+        p.id === programId ? { ...p, items: p.items.filter((it) => it.id !== itemId) } : p
+      )
+    );
+    notify('تم حذف الخطوة من البرنامج.', 'amber');
+  };
+
   const deleteGroupProgram = (programId: string) => {
     setGroupPrograms((prev) => prev.filter((p) => p.id !== programId));
     notify('تم حذف البرنامج من قائمة برامج المجموعة.', 'amber');
@@ -1717,7 +2118,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     studentId: string,
     programId: string,
     itemId: string,
-    payload: { photoProofDataUrl?: string; textResponse?: string }
+    payload: { photoProofDataUrl?: string; textResponse?: string; readingAnswers?: string[] }
   ) => {
     const key = `${studentId}:${programId}:${itemId}`;
     const alreadyDone = Boolean(programSubmissions[key]?.completed);
@@ -1730,6 +2131,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         completed: true,
         photoProofDataUrl: payload.photoProofDataUrl ?? prev[key]?.photoProofDataUrl,
         textResponse: payload.textResponse?.trim() || prev[key]?.textResponse,
+        readingAnswers: payload.readingAnswers ?? prev[key]?.readingAnswers,
         submittedAt: 'الآن',
       },
     }));
@@ -2024,6 +2426,9 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         kind: item.kind,
         plan: item.plan.trim(),
         completed: Boolean(item.completed),
+        impactRating: item.impactRating,
+        isAdditional: item.isAdditional,
+        addedAt: item.addedAt,
       }));
 
     const pos =
@@ -2090,6 +2495,71 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : 'تم تغيير حالة خطة الصفة إلى «لم تتم بعد».',
       nextState ? 'emerald' : 'amber'
     );
+  };
+
+  const addNoteFollowUpPlan = (
+    noteId: string,
+    payload: { trait: string; kind: 'positive' | 'negative'; plan: string }
+  ) => {
+    const cleanPlan = payload.plan.trim();
+    const cleanTrait = payload.trait.trim();
+    if (!cleanPlan || !cleanTrait) return;
+
+    setNotes((prev) =>
+      prev.map((n) => {
+        if (n.id !== noteId) return n;
+        const basePlans: TraitPlanItem[] =
+          n.traitPlans && n.traitPlans.length > 0
+            ? [...n.traitPlans]
+            : [
+                ...(n.treatmentPlan
+                  ? [
+                      {
+                        trait: 'خطة المتابعة السابقة',
+                        kind: 'negative' as const,
+                        plan: n.treatmentPlan,
+                        completed: Boolean(n.treatmentCompleted),
+                        impactRating: n.treatmentImpact,
+                      },
+                    ]
+                  : []),
+              ];
+        basePlans.push({
+          trait: cleanTrait,
+          kind: payload.kind,
+          plan: cleanPlan,
+          completed: false,
+          isAdditional: true,
+          addedAt: 'خطة إضافية · الآن',
+        });
+        return { ...n, traitPlans: basePlans };
+      })
+    );
+    notify('تمت إضافة خطة التطوير/العلاج الإضافية إلى الملاحظة وملف الطالب.');
+  };
+
+  const setNoteTraitImpact = (
+    noteId: string,
+    traitIndex: number,
+    rating: PlanImpactRating | undefined
+  ) => {
+    setNotes((prev) =>
+      prev.map((n) => {
+        if (n.id !== noteId || !n.traitPlans) return n;
+        const updated = n.traitPlans.map((tp, idx) =>
+          idx === traitIndex ? { ...tp, impactRating: rating } : tp
+        );
+        return { ...n, traitPlans: updated };
+      })
+    );
+    notify('تم حفظ تقييم أثر الخطة.');
+  };
+
+  const setNoteTreatmentImpact = (noteId: string, rating: PlanImpactRating | undefined) => {
+    setNotes((prev) =>
+      prev.map((n) => (n.id === noteId ? { ...n, treatmentImpact: rating } : n))
+    );
+    notify('تم حفظ تقييم أثر الخطة.');
   };
 
   const toggleHomeActivity = (studentId: string) => {
@@ -2222,6 +2692,710 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
+  /* === Full-Semester Calendar Actions (الروزنامة الفصلية — تحرير الإدارة) === */
+  const updateCalendarConfig = (patch: Partial<SemesterCalendarConfig>) => {
+    setCalendarConfigState((prev) => ({ ...prev, ...patch }));
+    notify('تم تحديث إعدادات الروزنامة الفصلية بنجاح.');
+  };
+
+  const toggleCalendarProgramSaturday = (isoDate: string) => {
+    setCalendarConfigState((prev) => {
+      const exists = prev.disabledProgramSaturdays.includes(isoDate);
+      const nextDisabled = exists
+        ? prev.disabledProgramSaturdays.filter((d) => d !== isoDate)
+        : [...prev.disabledProgramSaturdays, isoDate];
+      return { ...prev, disabledProgramSaturdays: nextDisabled };
+    });
+    notify('تم تحديث حالة يوم السبت في الروزنامة.');
+  };
+
+  const addCalendarEvent = (payload: Omit<SemesterCalendarEvent, 'id' | 'createdBy'>) => {
+    const cleanTitle = payload.title.trim();
+    if (!cleanTitle || !payload.startDate) return;
+    const item: SemesterCalendarEvent = {
+      ...payload,
+      id: `cal-ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      endDate:
+        payload.endDate && payload.endDate >= payload.startDate ? payload.endDate : undefined,
+      visibleTo: payload.visibleTo.length > 0 ? payload.visibleTo : ['admin'],
+      targetGroupId: payload.targetGroupId ?? 'all',
+      createdBy: session?.displayName || 'الإدارة العامة',
+    };
+    setCalendarEvents((prev) =>
+      [...prev, item].sort((a, b) => a.startDate.localeCompare(b.startDate))
+    );
+    notify(`تمت إضافة «${cleanTitle}» إلى الروزنامة الفصلية.`);
+  };
+
+  const updateCalendarEvent = (
+    eventId: string,
+    patch: Partial<Omit<SemesterCalendarEvent, 'id'>>
+  ) => {
+    setCalendarEvents((prev) =>
+      prev
+        .map((ev) => {
+          if (ev.id !== eventId) return ev;
+          const nextStart = patch.startDate ?? ev.startDate;
+          const rawEnd = patch.endDate !== undefined ? patch.endDate : ev.endDate;
+          return {
+            ...ev,
+            ...patch,
+            startDate: nextStart,
+            endDate: rawEnd && rawEnd >= nextStart ? rawEnd : undefined,
+          };
+        })
+        .sort((a, b) => a.startDate.localeCompare(b.startDate))
+    );
+    notify('تم حفظ تعديلات الحدث في الروزنامة الفصلية.');
+  };
+
+  const deleteCalendarEvent = (eventId: string) => {
+    setCalendarEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+    notify('تم حذف الحدث من الروزنامة الفصلية.', 'amber');
+  };
+
+  /* === Supervisor Program Questions (أسئلة حول البرنامج) === */
+  const addProgramQuestion = (payload: Omit<ProgramQuestion, 'id' | 'createdAt'>) => {
+    const cleanPrompt = payload.prompt.trim();
+    const cleanProgramTitle = payload.programTitle.trim();
+    if (!cleanPrompt || !cleanProgramTitle) return;
+
+    const cleanOptions =
+      payload.kind === 'multiple_choice'
+        ? (payload.options ?? []).map((o) => o.trim()).filter(Boolean)
+        : undefined;
+
+    if (payload.kind === 'multiple_choice' && (!cleanOptions || cleanOptions.length < 2)) {
+      notify('يرجى إضافة خيارين على الأقل لسؤال الاختيار من متعدد.', 'amber');
+      return;
+    }
+
+    const question: ProgramQuestion = {
+      ...payload,
+      id: `pq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      programTitle: cleanProgramTitle,
+      prompt: cleanPrompt,
+      options: cleanOptions,
+      correctOptionIndex:
+        payload.kind === 'multiple_choice'
+          ? Math.min(payload.correctOptionIndex ?? 0, (cleanOptions?.length ?? 1) - 1)
+          : undefined,
+      points: Math.max(1, Math.round(payload.points || 10)),
+      createdAt: new Date().toLocaleDateString('ar-SA'),
+    };
+
+    setProgramQuestions((prev) => [question, ...prev]);
+    notify(`تم نشر سؤال «${cleanProgramTitle}» لطلاب المجموعة (${question.points} نقطة).`);
+  };
+
+  const deleteProgramQuestion = (questionId: string) => {
+    setProgramQuestions((prev) => prev.filter((q) => q.id !== questionId));
+    setProgramQuestionAnswers((prev) => {
+      const next: Record<string, ProgramQuestionAnswer> = {};
+      Object.entries(prev).forEach(([key, val]) => {
+        if (val.questionId !== questionId) {
+          next[key] = val;
+        }
+      });
+      return next;
+    });
+    notify('تم حذف السؤال من المجموعة.', 'amber');
+  };
+
+  const answerProgramQuestion = (
+    studentId: string,
+    questionId: string,
+    payload: { selectedOptionIndex?: number; textAnswer?: string }
+  ): { correct: boolean; pointsAwarded: number; alreadyAnswered?: boolean } => {
+    const question = programQuestions.find((q) => q.id === questionId);
+    if (!question) {
+      return { correct: false, pointsAwarded: 0 };
+    }
+
+    const key = `${studentId}:${questionId}`;
+    const existing = programQuestionAnswers[key];
+    if (existing && existing.isCorrect) {
+      return { correct: true, pointsAwarded: existing.pointsAwarded, alreadyAnswered: true };
+    }
+
+    const answeredAt = new Date().toLocaleString('ar-SA', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: 'numeric',
+      month: 'short',
+    });
+
+    if (question.kind === 'multiple_choice') {
+      const chosen = payload.selectedOptionIndex;
+      const isCorrect =
+        typeof chosen === 'number' && chosen === (question.correctOptionIndex ?? 0);
+
+      setProgramQuestionAnswers((prev) => ({
+        ...prev,
+        [key]: {
+          questionId,
+          studentId,
+          selectedOptionIndex: chosen,
+          isCorrect,
+          pointsAwarded: isCorrect ? question.points : 0,
+          answeredAt,
+        },
+      }));
+
+      if (isCorrect) {
+        const student = students.find((s) => s.id === studentId);
+        setStudents((prev) =>
+          prev.map((s) =>
+            s.id === studentId ? { ...s, points: s.points + question.points } : s
+          )
+        );
+        const logEntry: PointLog = {
+          id: `pl-pq-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          studentId,
+          groupId: question.groupId,
+          amount: question.points,
+          reason: `إجابة صحيحة على سؤال برنامج: ${question.programTitle}`,
+          awardedBy: question.createdBy,
+          timestamp: 'الآن',
+          note: question.prompt,
+        };
+        setPointLogs((prev) => [logEntry, ...prev]);
+        notify(
+          `أحسنت${student ? ` يا ${student.name.split(' ')[0]}` : ''}! إجابة صحيحة وأضيفت لك ${question.points} نقطة.`
+        );
+        return { correct: true, pointsAwarded: question.points };
+      }
+
+      notify('إجابة غير صحيحة، حاول مرة أخرى وستكسب النقاط بإذن الله.', 'amber');
+      return { correct: false, pointsAwarded: 0 };
+    }
+
+    // Open text answer — award points immediately upon non-empty submission
+    const cleanText = (payload.textAnswer ?? '').trim();
+    if (!cleanText) {
+      notify('يرجى كتابة إجابتك أولاً قبل الإرسال.', 'amber');
+      return { correct: false, pointsAwarded: 0 };
+    }
+
+    setProgramQuestionAnswers((prev) => ({
+      ...prev,
+      [key]: {
+        questionId,
+        studentId,
+        textAnswer: cleanText,
+        isCorrect: true,
+        pointsAwarded: question.points,
+        answeredAt,
+      },
+    }));
+    const student = students.find((s) => s.id === studentId);
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId ? { ...s, points: s.points + question.points } : s
+      )
+    );
+    const logEntry: PointLog = {
+      id: `pl-pq-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      studentId,
+      groupId: question.groupId,
+      amount: question.points,
+      reason: `إجابة على سؤال برنامج: ${question.programTitle}`,
+      awardedBy: question.createdBy,
+      timestamp: 'الآن',
+      note: cleanText,
+    };
+    setPointLogs((prev) => [logEntry, ...prev]);
+    notify(
+      `شكراً لمشاركتك${student ? ` يا ${student.name.split(' ')[0]}` : ''}! تم حفظ إجابتك وإضافة ${question.points} نقطة.`
+    );
+    return { correct: true, pointsAwarded: question.points };
+  };
+
+  /* === Weekly Meeting Media Summaries (يوتيوب وإنستغرام الأسبوعي لولي الأمر) === */
+  const getWeeklyMediaSummary = (weekNumber: number): WeeklyMediaSummary | null => {
+    return weeklyMediaSummaries[String(weekNumber)] ?? null;
+  };
+
+  const saveWeeklyMediaSummary = (
+    weekNumber: number,
+    payload: {
+      youtubeUrl?: string;
+      youtubeTitle?: string;
+      instagramUrl?: string;
+      instagramCaption?: string;
+    }
+  ) => {
+    const rawYt = (payload.youtubeUrl ?? '').trim();
+    const rawIg = (payload.instagramUrl ?? '').trim();
+
+    if (rawYt && !getSafeYouTubeExternalUrl(rawYt)) {
+      notify('رابط يوتيوب غير صالح — يرجى لصق رابط فيديو يوتيوب صحيح.', 'amber');
+      return;
+    }
+    if (rawIg && !getSafeInstagramExternalUrl(rawIg)) {
+      notify('رابط إنستغرام غير صالح — يرجى لصق رابط منشور أو ريل إنستغرام صحيح.', 'amber');
+      return;
+    }
+
+    const safeYt = rawYt ? getSafeYouTubeExternalUrl(rawYt) ?? undefined : undefined;
+    const safeIg = rawIg ? getSafeInstagramExternalUrl(rawIg) ?? undefined : undefined;
+
+    if (!safeYt && !safeIg) {
+      clearWeeklyMediaSummary(weekNumber);
+      return;
+    }
+
+    const record: WeeklyMediaSummary = {
+      weekNumber,
+      youtubeUrl: safeYt,
+      youtubeTitle: payload.youtubeTitle?.trim() || undefined,
+      instagramUrl: safeIg,
+      instagramCaption: payload.instagramCaption?.trim() || undefined,
+      updatedBy: session?.displayName || 'الإدارة / الخدمات المساندة',
+      updatedAt: new Date().toLocaleDateString('ar-SA'),
+    };
+
+    setWeeklyMediaSummaries((prev) => ({
+      ...prev,
+      [String(weekNumber)]: record,
+    }));
+    notify(`تم حفظ ملخص فيديو وصور الأسبوع ${weekNumber} ليظهر في بوابة ولي الأمر.`);
+  };
+
+  const clearWeeklyMediaSummary = (weekNumber: number) => {
+    setWeeklyMediaSummaries((prev) => {
+      const next = { ...prev };
+      delete next[String(weekNumber)];
+      return next;
+    });
+    notify(`تم مسح ميديا الأسبوع ${weekNumber}.`, 'amber');
+  };
+
+  /* === Multi-Semester Archiving, Switching & Per-Semester Excel Curriculum Bag === */
+  const activeSemester = useMemo<SemesterArchiveSnapshot>(() => {
+    const found = semesters.find((s) => s.id === activeSemesterId) ?? semesters[0];
+    return {
+      ...found,
+      semesterWeeks,
+      activeWeek,
+      curriculumGoals,
+      curriculumPlans,
+      timeSlots,
+      scheduleGrid,
+      approvedSchedules,
+      competitions,
+      notes,
+      pointLogs,
+      messages,
+      invoices,
+      financeTransactions,
+      purchaseRequests,
+      designRequests,
+      supervisorAttendance,
+      weeklyAttendance,
+      programEvaluations,
+      parentContactedLog,
+      weeklyPartnershipCards,
+      completedToolkitByGroup,
+      groupPrograms,
+      programSubmissions,
+      programQuestions,
+      programQuestionAnswers,
+      weeklyMediaSummaries,
+      tripPlans,
+      calendarConfig,
+      calendarEvents,
+      studentSnapshots: extractStudentSnapshots(students),
+    };
+  }, [
+    semesters,
+    activeSemesterId,
+    semesterWeeks,
+    activeWeek,
+    curriculumGoals,
+    curriculumPlans,
+    timeSlots,
+    scheduleGrid,
+    approvedSchedules,
+    competitions,
+    notes,
+    pointLogs,
+    messages,
+    invoices,
+    financeTransactions,
+    purchaseRequests,
+    designRequests,
+    supervisorAttendance,
+    weeklyAttendance,
+    programEvaluations,
+    parentContactedLog,
+    weeklyPartnershipCards,
+    completedToolkitByGroup,
+    groupPrograms,
+    programSubmissions,
+    programQuestions,
+    programQuestionAnswers,
+    weeklyMediaSummaries,
+    tripPlans,
+    calendarConfig,
+    calendarEvents,
+    students,
+  ]);
+
+  const hydrateFromSemesterSnapshot = (snap: SemesterArchiveSnapshot) => {
+    setSemesterWeeksState(snap.semesterWeeks);
+    setActiveWeekState(snap.activeWeek);
+    setCurriculumGoals(snap.curriculumGoals);
+    setCurriculumPlans(snap.curriculumPlans);
+    setTimeSlots(snap.timeSlots);
+    setScheduleGrid(snap.scheduleGrid);
+    setApprovedSchedules(snap.approvedSchedules);
+    setCompetitions(snap.competitions);
+    setNotes(snap.notes);
+    setPointLogs(snap.pointLogs);
+    setMessages(snap.messages);
+    setInvoices(snap.invoices);
+    setFinanceTransactions(snap.financeTransactions);
+    setPurchaseRequests(snap.purchaseRequests);
+    setDesignRequests(snap.designRequests);
+    setSupervisorAttendanceState(snap.supervisorAttendance);
+    setWeeklyAttendanceState(snap.weeklyAttendance);
+    setProgramEvaluations(snap.programEvaluations);
+    setParentContactedLog(snap.parentContactedLog);
+    setWeeklyPartnershipCards(snap.weeklyPartnershipCards);
+    setCompletedToolkitByGroup(snap.completedToolkitByGroup);
+    setGroupPrograms(snap.groupPrograms);
+    setProgramSubmissions(snap.programSubmissions);
+    setProgramQuestions(Array.isArray(snap.programQuestions) ? snap.programQuestions : []);
+    setProgramQuestionAnswers(snap.programQuestionAnswers ?? {});
+    setWeeklyMediaSummaries(snap.weeklyMediaSummaries ?? {});
+    setTripPlans(snap.tripPlans);
+    setCalendarConfigState(snap.calendarConfig);
+    setCalendarEvents(snap.calendarEvents);
+    setStudents((prev) => applyStudentSnapshots(prev, snap.studentSnapshots));
+  };
+
+  const switchSemester = (targetSemesterId: string) => {
+    if (targetSemesterId === activeSemesterId) return;
+    const targetSnap = semesters.find((s) => s.id === targetSemesterId);
+    if (!targetSnap) return;
+
+    // Persist current live state back into its semester slot before switching
+    setSemesters((prev) =>
+      prev.map((sem) => (sem.id === activeSemesterId ? activeSemester : sem))
+    );
+    setActiveSemesterId(targetSemesterId);
+    hydrateFromSemesterSnapshot(targetSnap);
+    notify(
+      targetSnap.isArchived
+        ? `تم فتح أرشيف «${targetSnap.name}» للمراجعة والمقارنة.`
+        : `تم الانتقال إلى الفصل النشط «${targetSnap.name}».`
+    );
+  };
+
+  const createNewSemester = (payload: CreateNewSemesterPayload) => {
+    const cleanName = payload.name.trim();
+    if (!cleanName) return;
+
+    const newSemesterId = `sem-${Date.now()}`;
+    const newGoals: CurriculumGoal[] =
+      payload.curriculumMode === 'excel'
+        ? payload.importedGoals ?? []
+        : payload.curriculumMode === 'copy_current'
+        ? curriculumGoals.map((g, idx) => ({
+            ...g,
+            id: `goal-${newSemesterId}-${idx + 1}`,
+            indicators: [...g.indicators],
+          }))
+        : [];
+
+    const nextStudents: Student[] = students.map((s) => ({
+      ...s,
+      points: payload.resetStudentPoints ? 0 : s.points,
+      feeStatus: payload.resetStudentFees ? 'unpaid' : s.feeStatus,
+      feePaidDate: payload.resetStudentFees ? undefined : s.feePaidDate,
+      recordedSessionsAttended: 0,
+      recordedSessionsTotal: 0,
+      baseAttendanceRate: 100,
+      recentAttendance: [],
+      todayAttendance: undefined,
+      weeklyTasks: [],
+      homeActivityDone: false,
+      honored: false,
+    }));
+
+    const newCalendarConfig: SemesterCalendarConfig = {
+      semesterTitle: `${cleanName}${payload.academicYear ? ` (${payload.academicYear})` : ''}`,
+      startDate: payload.startDate,
+      endDate: payload.endDate,
+      programTimeLabel: payload.programTimeLabel.trim() || '١:٣٠ م – ٧:٠٠ م',
+      disabledProgramSaturdays: [],
+    };
+
+    const newCalendarEvents: SemesterCalendarEvent[] = [
+      {
+        id: `cal-ev-${newSemesterId}-open`,
+        title: `انطلاقة ${cleanName}`,
+        type: 'program',
+        startDate: payload.startDate,
+        timeLabel: newCalendarConfig.programTimeLabel,
+        location: 'مقر مشروع غراس',
+        notes: 'بداية الفصل الدراسي الجديد واستقبال الطلاب وأولياء الأمور.',
+        visibleTo: ['admin', 'supervisors', 'committees', 'parents', 'students'],
+        targetGroupId: 'all',
+        createdBy: session?.displayName || 'الإدارة العامة',
+      },
+    ];
+
+    const newSemesterSnapshot: SemesterArchiveSnapshot = {
+      id: newSemesterId,
+      name: cleanName,
+      academicYear: payload.academicYear.trim() || '١٤٤٨هـ',
+      startDate: payload.startDate,
+      endDate: payload.endDate,
+      createdAt: new Date().toLocaleDateString('ar-SA'),
+      isArchived: false,
+      curriculumBagName:
+        payload.curriculumBagName.trim() || `حقيبة ${cleanName}`,
+      semesterWeeks: Math.max(4, Math.min(20, payload.semesterWeeks)),
+      activeWeek: 1,
+      curriculumGoals: newGoals,
+      curriculumPlans: buildEmptyCurriculumPlans(),
+      timeSlots: DEFAULT_TIME_SLOTS,
+      scheduleGrid: {},
+      approvedSchedules: {},
+      competitions: [],
+      notes: [],
+      pointLogs: [],
+      messages: [],
+      invoices: [],
+      financeTransactions: [],
+      purchaseRequests: [],
+      designRequests: [],
+      supervisorAttendance: {},
+      weeklyAttendance: {},
+      programEvaluations: [],
+      parentContactedLog: {},
+      weeklyPartnershipCards: {},
+      completedToolkitByGroup: {},
+      groupPrograms: [],
+      programSubmissions: {},
+      programQuestions: [],
+      programQuestionAnswers: {},
+      weeklyMediaSummaries: {},
+      tripPlans: [],
+      calendarConfig: newCalendarConfig,
+      calendarEvents: newCalendarEvents,
+      studentSnapshots: extractStudentSnapshots(nextStudents),
+    };
+
+    // Archive current semester snapshot & prepend new active semester
+    const archivedCurrent: SemesterArchiveSnapshot = {
+      ...activeSemester,
+      isArchived: true,
+    };
+
+    setSemesters((prev) => [
+      newSemesterSnapshot,
+      ...prev.map((sem) =>
+        sem.id === activeSemesterId ? archivedCurrent : { ...sem, isArchived: true }
+      ),
+    ]);
+    setActiveSemesterId(newSemesterId);
+    setStudents(nextStudents);
+    hydrateFromSemesterSnapshot(newSemesterSnapshot);
+    notify(
+      `تم إطلاق «${cleanName}» بنجاح (${newGoals.length} هدفاً في حقيبة الفصل) وأرشفة الفصل السابق.`
+    );
+  };
+
+  const importCurriculumBagFromExcel = (
+    goals: CurriculumGoal[],
+    mode: 'replace' | 'append',
+    bagName?: string
+  ) => {
+    if (goals.length === 0) return;
+    const cleanBagName = bagName?.trim();
+    if (mode === 'replace') {
+      setCurriculumGoals(goals);
+      setCurriculumPlans(buildEmptyCurriculumPlans());
+    } else {
+      setCurriculumGoals((prev) => [...prev, ...goals]);
+    }
+    if (cleanBagName) {
+      setSemesters((prev) =>
+        prev.map((sem) =>
+          sem.id === activeSemesterId
+            ? { ...sem, curriculumBagName: cleanBagName }
+            : sem
+        )
+      );
+    }
+    notify(
+      mode === 'replace'
+        ? `تم اعتماد حقيبة الفصل الجديدة من ملف إكسل (${goals.length} هدفاً).`
+        : `تمت إضافة ${goals.length} هدفاً من ملف إكسل إلى حقيبة الفصل الحالي.`
+    );
+  };
+
+  const renameActiveCurriculumBag = (bagName: string) => {
+    const trimmed = bagName.trim();
+    if (!trimmed) return;
+    setSemesters((prev) =>
+      prev.map((sem) =>
+        sem.id === activeSemesterId ? { ...sem, curriculumBagName: trimmed } : sem
+      )
+    );
+    notify(`تم تحديث مسمى حقيبة الفصل إلى «${trimmed}».`);
+  };
+
+  /* === Daily Seerah Quiz Action === */
+  const answerDailySeerahQuestion = (
+    studentId: string,
+    selectedOptionIndex: number
+  ): {
+    correct: boolean;
+    pointsAwarded: number;
+    alreadyAnswered?: boolean;
+    blockedSaturday?: boolean;
+  } => {
+    if (isProgramDaySaturday()) {
+      notify('اليوم هو يوم البرنامج (السبت) — يعود سؤال السيرة اليومي غداً بإذن الله.', 'amber');
+      return { correct: false, pointsAwarded: 0, blockedSaturday: true };
+    }
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student) {
+      return { correct: false, pointsAwarded: 0 };
+    }
+
+    const dateKey = getLocalDateKey();
+    const answerKey = `${studentId}:${dateKey}`;
+    const existing = seerahDailyAnswers[answerKey];
+    if (existing) {
+      return {
+        correct: existing.isCorrect,
+        pointsAwarded: existing.pointsAwarded,
+        alreadyAnswered: true,
+      };
+    }
+
+    const question = getDailySeerahQuestion(student.groupId);
+    const isCorrect = selectedOptionIndex === question.correctOptionIndex;
+    const pointsAwarded = isCorrect ? SEERAH_DAILY_POINTS : 0;
+    const answeredAt = new Date().toLocaleString('ar-SA', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: 'numeric',
+      month: 'short',
+    });
+
+    setSeerahDailyAnswers((prev) => ({
+      ...prev,
+      [answerKey]: {
+        dateKey,
+        studentId,
+        questionId: question.id,
+        selectedOptionIndex,
+        isCorrect,
+        pointsAwarded,
+        answeredAt,
+      },
+    }));
+
+    if (isCorrect) {
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === studentId ? { ...s, points: s.points + SEERAH_DAILY_POINTS } : s
+        )
+      );
+      const logEntry: PointLog = {
+        id: `pl-sr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        studentId,
+        groupId: student.groupId,
+        amount: SEERAH_DAILY_POINTS,
+        reason: 'إجابة صحيحة على سؤال السيرة النبوية اليومي',
+        awardedBy: 'تحدي السيرة اليومي',
+        timestamp: 'الآن',
+        note: question.prompt,
+      };
+      setPointLogs((prev) => [logEntry, ...prev]);
+      notify(
+        `أحسنت يا ${student.name.split(' ')[0]}! إجابة صحيحة في السيرة النبوية (+${SEERAH_DAILY_POINTS} نقطتين).`
+      );
+    } else {
+      notify('حظاً أوفر اليوم! اقرأ الفائدة وتعرّف على الإجابة الصحيحة، وغداً سؤال جديد.', 'amber');
+    }
+
+    return { correct: isCorrect, pointsAwarded };
+  };
+
+  /* === Targeted Personalized Announcements Actions === */
+  const sendAnnouncement = (payload: {
+    title: string;
+    bodyTemplate: string;
+    recipients: AnnouncementRecipient[];
+  }) => {
+    const cleanTitle = payload.title.trim();
+    const cleanBody = payload.bodyTemplate.trim();
+    if (!cleanTitle || !cleanBody || payload.recipients.length === 0) {
+      notify('يرجى إدخال عنوان الرسالة ونصها وتحديد مستلم واحد على الأقل.', 'amber');
+      return;
+    }
+
+    // Deduplicate recipients by key
+    const uniqueMap = new Map<string, AnnouncementRecipient>();
+    payload.recipients.forEach((r) => {
+      if (!uniqueMap.has(r.key)) uniqueMap.set(r.key, r);
+    });
+    const recipients = Array.from(uniqueMap.values());
+
+    const senderName = session?.displayName || 'إدارة غراس';
+    const senderRoleLabel =
+      session?.role === 'supervisor'
+        ? 'مشرف المجموعة'
+        : session?.role === 'committee'
+          ? 'لجنة الفعاليات'
+          : 'الإدارة العامة';
+
+    const createdAt = new Date().toLocaleString('ar-SA', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: 'numeric',
+      month: 'short',
+    });
+
+    const newAnnouncement: AnnouncementMessage = {
+      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      bodyTemplate: cleanBody,
+      senderName,
+      senderRoleLabel,
+      createdAt,
+      recipients,
+      readByKeys: [],
+    };
+
+    setAnnouncements((prev) => [newAnnouncement, ...prev]);
+    notify(`تم إرسال الإعلان بنجاح إلى ${recipients.length} مستلم.`);
+  };
+
+  const deleteAnnouncement = (announcementId: string) => {
+    setAnnouncements((prev) => prev.filter((a) => a.id !== announcementId));
+    notify('تم حذف الإعلان.', 'amber');
+  };
+
+  const markAnnouncementRead = (announcementId: string, recipientKey: string) => {
+    setAnnouncements((prev) =>
+      prev.map((a) => {
+        if (a.id !== announcementId) return a;
+        if (a.readByKeys.includes(recipientKey)) return a;
+        return { ...a, readByKeys: [...a.readByKeys, recipientKey] };
+      })
+    );
+  };
+
   const resetDemoData = () => {
     const fresh = getDefaultPersistedState();
     setStudents(fresh.students);
@@ -2250,10 +3424,19 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCompletedToolkitByGroup(fresh.completedToolkitByGroup);
     setGroupPrograms(fresh.groupPrograms);
     setProgramSubmissions(fresh.programSubmissions);
+    setProgramQuestions(fresh.programQuestions);
+    setProgramQuestionAnswers(fresh.programQuestionAnswers);
+    setWeeklyMediaSummaries(fresh.weeklyMediaSummaries);
     setApprovedSchedules(fresh.approvedSchedules);
     setDesignerPhoneState(fresh.designerPhone);
     setTripPlans(fresh.tripPlans);
     setTripCostTemplates(fresh.tripCostTemplates);
+    setCalendarConfigState(fresh.calendarConfig);
+    setCalendarEvents(fresh.calendarEvents);
+    setSemesters(fresh.semesters);
+    setActiveSemesterId(fresh.activeSemesterId);
+    setSeerahDailyAnswers(fresh.seerahDailyAnswers);
+    setAnnouncements(fresh.announcements);
     localStorage.removeItem(STORAGE_KEY);
     notify('تمت إعادة ضبط جميع بيانات غراس إلى الحالة الافتراضية.', 'amber');
   };
@@ -2351,6 +3534,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toggleToolkitCompleted,
         groupPrograms,
         addGroupProgram,
+        appendGroupProgramItem,
+        deleteGroupProgramItem,
         deleteGroupProgram,
         programSubmissions,
         submitProgramItem,
@@ -2359,6 +3544,15 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isScheduleApproved,
         toggleScheduleApproval,
         setAllSchedulesApprovalForWeek,
+        programQuestions,
+        programQuestionAnswers,
+        addProgramQuestion,
+        deleteProgramQuestion,
+        answerProgramQuestion,
+        weeklyMediaSummaries,
+        getWeeklyMediaSummary,
+        saveWeeklyMediaSummary,
+        clearWeeklyMediaSummary,
         designerPhone,
         setDesignerPhone,
         tripPlans,
@@ -2371,8 +3565,25 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addTripCostTemplate,
         updateTripCostTemplate,
         deleteTripCostTemplate,
+        calendarConfig,
+        calendarEvents,
+        updateCalendarConfig,
+        toggleCalendarProgramSaturday,
+        addCalendarEvent,
+        updateCalendarEvent,
+        deleteCalendarEvent,
+        semesters,
+        activeSemesterId,
+        activeSemester,
+        createNewSemester,
+        switchSemester,
+        importCurriculumBagFromExcel,
+        renameActiveCurriculumBag,
         awardPoints,
         addPedagogicalNote,
+        addNoteFollowUpPlan,
+        setNoteTraitImpact,
+        setNoteTreatmentImpact,
         toggleNoteTreatmentCompleted,
         toggleNoteTraitCompleted,
         toggleHomeActivity,
@@ -2383,6 +3594,13 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addStudent,
         resetDemoData,
         getStudentEffectiveAttendance,
+        getStudentAttendanceStreak,
+        seerahDailyAnswers,
+        answerDailySeerahQuestion,
+        announcements,
+        sendAnnouncement,
+        deleteAnnouncement,
+        markAnnouncementRead,
       }}
     >
       {children}

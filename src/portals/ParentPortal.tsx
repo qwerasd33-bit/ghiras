@@ -1,25 +1,35 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CalendarDays,
   CalendarRange,
   CheckCircle2,
   ChevronDown,
   Clock,
+  ExternalLink,
   Home,
+  Image as ImageIcon,
   ListChecks,
   Lock,
   MessageCircle,
   MessageSquareQuote,
   Phone,
+  PlaySquare,
   Send,
   ShieldCheck,
   Sparkles,
-  UserCheck,
   Wallet,
   X,
 } from 'lucide-react';
+import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { getStudentRank, useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP } from '../data/seedData';
 import { ProgramSlotType } from '../types/ghiras';
+import {
+  getSafeInstagramEmbedUrl,
+  getSafeInstagramExternalUrl,
+  getSafeYouTubeEmbedUrl,
+  getSafeYouTubeExternalUrl,
+} from '../utils/mediaEmbeds';
 
 const SLOT_TYPE_LABELS: Record<ProgramSlotType, { label: string; tone: string }> = {
   qimi: { label: 'برنامج قيمي', tone: 'bg-amber-400/20 text-amber-950 border-amber-500/35' },
@@ -36,7 +46,6 @@ export const ParentPortal: React.FC = () => {
     students,
     activeStudentId,
     setActiveStudentId,
-    notes,
     messages,
     activeWeek,
     semesterWeeks,
@@ -50,8 +59,11 @@ export const ParentPortal: React.FC = () => {
     sendParentMessage,
     getStudentEffectiveAttendance,
     programSubmissions,
+    weeklyMediaSummaries,
+    getWeeklyMediaSummary,
   } = useGhiras();
 
+  const [parentTab, setParentTab] = useState<'overview' | 'calendar'>('overview');
   const [isMessageOpen, setIsMessageOpen] = useState(false);
   const [draftMessage, setDraftMessage] = useState('');
   const [selectedScheduleWeek, setSelectedScheduleWeek] = useState<number>(activeWeek);
@@ -69,17 +81,25 @@ export const ParentPortal: React.FC = () => {
   const rankInfo = getStudentRank(student.points);
   const weekStatus = getStudentWeekAttendance(activeWeek, student.id);
 
+  const reachedWeekCount = Math.max(1, Math.min(activeWeek, semesterWeeks));
+  const reachedWeeks = useMemo(
+    () => Array.from({ length: reachedWeekCount }, (_, i) => i + 1),
+    [reachedWeekCount]
+  );
+  const safeSelectedWeek = Math.min(Math.max(1, selectedScheduleWeek), reachedWeekCount);
+
+  const selectedWeekMedia = getWeeklyMediaSummary(safeSelectedWeek);
+  const selectedYtEmbed = getSafeYouTubeEmbedUrl(selectedWeekMedia?.youtubeUrl);
+  const selectedYtExternal = getSafeYouTubeExternalUrl(selectedWeekMedia?.youtubeUrl);
+  const selectedIgEmbed = getSafeInstagramEmbedUrl(selectedWeekMedia?.instagramUrl);
+  const selectedIgExternal = getSafeInstagramExternalUrl(selectedWeekMedia?.instagramUrl);
+
   const completedProgramItemsCount = useMemo(
     () =>
       Object.entries(programSubmissions).filter(
         ([key, sub]) => key.startsWith(`${student.id}:`) && sub.completed
       ).length,
     [programSubmissions, student.id]
-  );
-
-  const studentNotes = useMemo(
-    () => notes.filter((n) => n.studentId === student.id),
-    [notes, student.id]
   );
 
   const studentMessages = useMemo(
@@ -163,8 +183,40 @@ export const ParentPortal: React.FC = () => {
         </div>
       </div>
 
-      {/* Son Overview KPI Strip (Single Elevated Glass Surface with Hairline Dividers) */}
-      <section className="glass-panel rounded-3xl p-5 sm:p-6">
+      {/* Parent Portal View Switcher: Son Overview vs Full-Semester Calendar */}
+      <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-white/55 border border-white/80 w-fit max-w-full overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setParentTab('overview')}
+          className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+            parentTab === 'overview'
+              ? 'bg-[#0b5d44] text-white shadow-sm'
+              : 'text-[#28473b] hover:bg-white/70'
+          }`}
+        >
+          <Home size={16} />
+          <span>متابعة الابن والجدول الأسبوعي</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setParentTab('calendar')}
+          className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+            parentTab === 'calendar'
+              ? 'bg-[#0b5d44] text-white shadow-sm'
+              : 'text-[#28473b] hover:bg-white/70'
+          }`}
+        >
+          <CalendarDays size={16} />
+          <span>الروزنامة الفصلية</span>
+        </button>
+      </div>
+
+      {parentTab === 'calendar' ? (
+        <SemesterCalendarView viewerAudience="parents" viewerGroupId={student.groupId} />
+      ) : (
+        <>
+          {/* Son Overview KPI Strip (Single Elevated Glass Surface with Hairline Dividers) */}
+          <section className="glass-panel rounded-3xl p-5 sm:p-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-[#0b261d]/10">
           <div className="pb-4 sm:pb-0 sm:pl-5">
             <span className="text-xs font-bold text-[#4a695c]">نسبة الحضور العامة</span>
@@ -316,188 +368,205 @@ export const ParentPortal: React.FC = () => {
         </section>
       )}
 
-      {/* Bottom 2-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Right Column (7 cols): Optional Weekly Tasks (only if added by supervisor) + Supervisor Pedagogical Notes */}
-        <div className="lg:col-span-7 space-y-6">
-          {student.weeklyTasks.length > 0 && (
-            <section className="glass-panel rounded-3xl p-6 sm:p-7">
-              <div className="flex items-center justify-between pb-4 border-b glass-divider">
-                <div>
-                  <h3 className="font-display font-bold text-xl text-[#0b261d]">
-                    المهام الأسبوعية للابن
-                  </h3>
-                  <p className="text-sm text-[#466357] mt-0.5">
-                    المهام المضافة من مشرف مجموعة {group.name}
-                  </p>
-                </div>
-                <ListChecks size={20} className="text-emerald-700" />
-              </div>
+      {/* Weekly Meeting Media Recap: YouTube Video + Instagram Photos (Admin / Support Services) */}
+      <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b glass-divider">
+          <div>
+            <h3 className="font-display font-bold text-xl text-[#0b261d] flex items-center gap-2">
+              <PlaySquare size={20} className="text-red-700" />
+              <span>ملخص لقاء الأسبوع {safeSelectedWeek} (فيديو وصور)</span>
+            </h3>
+            <p className="text-xs sm:text-sm text-[#466357] mt-0.5">
+              مقطع يوتيوب ملخص اللقاء ومنشور إنستغرام للصور — يُحدَّث من الإدارة أو الخدمات المساندة
+            </p>
+          </div>
 
-              <div className="divide-y divide-[#0b261d]/8 mt-2">
-                {student.weeklyTasks.map((task) => (
-                  <div key={task.id} className="py-3 flex items-center justify-between gap-3 text-sm">
-                    <div className="min-w-0">
-                      <span className={task.completed ? 'text-[#0b261d] font-bold block' : 'text-[#375549] font-medium block'}>
-                        {task.title}
-                      </span>
-                      {task.description && (
-                        <span className="text-xs text-[#5b7569] block mt-0.5">{task.description}</span>
-                      )}
-                    </div>
-                    <span
-                      className={`text-xs font-bold whitespace-nowrap ${
-                        task.completed ? 'text-emerald-700' : 'text-amber-700'
-                      }`}
-                    >
-                      {task.completed ? 'مكتملة ✓' : 'قيد التنفيذ'}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {reachedWeeks.map((w) => {
+              const hasMedia = Boolean(
+                weeklyMediaSummaries[String(w)]?.youtubeUrl ||
+                  weeklyMediaSummaries[String(w)]?.instagramUrl
+              );
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setSelectedScheduleWeek(w)}
+                  className={`min-w-[54px] h-8 px-2.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer tabular-nums transition-colors ${
+                    safeSelectedWeek === w
+                      ? 'bg-[#0b5d44] text-white shadow-sm'
+                      : hasMedia
+                      ? 'bg-emerald-600/12 text-emerald-900 border border-emerald-700/25 hover:bg-emerald-600/20'
+                      : 'bg-white/55 text-[#5b7569] border border-white/80 hover:bg-white'
+                  }`}
+                >
+                  أسبوع {w}
+                  {hasMedia ? ' •' : ''}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {!selectedYtEmbed && !selectedIgEmbed ? (
+          <div className="rounded-2xl bg-white/55 border border-white/80 p-6 sm:p-8 text-center space-y-1.5">
+            <div className="flex items-center justify-center gap-2 text-[#567165]">
+              <PlaySquare size={22} className="opacity-65" />
+              <ImageIcon size={22} className="opacity-65" />
+            </div>
+            <p className="font-display font-bold text-sm text-[#0b261d]">
+              لم يُنشر ملخص فيديو أو صور للأسبوع {safeSelectedWeek} حتى الآن
+            </p>
+            <p className="text-xs text-[#4a695c]">
+              عند إضافة رابط يوتيوب أو منشور إنستغرام من الإدارة أو الخدمات المساندة سيظهر هنا مباشرة.
+            </p>
+          </div>
+        ) : (
+          <div
+            className={`grid grid-cols-1 gap-5 items-start ${
+              selectedYtEmbed && selectedIgEmbed ? 'lg:grid-cols-2' : ''
+            }`}
+          >
+            {selectedYtEmbed && (
+              <div className="rounded-2xl bg-white/70 border border-white/90 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-xl bg-red-600/12 text-red-700 flex items-center justify-center shrink-0">
+                      <PlaySquare size={17} />
+                    </span>
+                    <span className="font-display font-bold text-sm text-[#0b261d]">
+                      {selectedWeekMedia?.youtubeTitle ||
+                        `فيديو ملخص لقاء الأسبوع ${safeSelectedWeek}`}
                     </span>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
+                  {selectedYtExternal && (
+                    <a
+                      href={selectedYtExternal}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-bold text-red-700 hover:underline inline-flex items-center gap-1 shrink-0"
+                    >
+                      <span>مشاهدة على يوتيوب</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
 
-          {/* Supervisor Notes for Parent */}
-          <section className="glass-panel rounded-3xl p-6 sm:p-7">
+                <div className="relative aspect-video rounded-2xl overflow-hidden bg-black/5 border border-[#0b261d]/10">
+                  <iframe
+                    src={selectedYtEmbed}
+                    title={
+                      selectedWeekMedia?.youtubeTitle ||
+                      `فيديو ملخص الأسبوع ${safeSelectedWeek}`
+                    }
+                    loading="lazy"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    className="w-full h-full border-0"
+                  />
+                </div>
+              </div>
+            )}
+
+            {selectedIgEmbed && (
+              <div className="rounded-2xl bg-white/70 border border-white/90 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-xl bg-pink-600/12 text-pink-700 flex items-center justify-center shrink-0">
+                      <ImageIcon size={17} />
+                    </span>
+                    <span className="font-display font-bold text-sm text-[#0b261d]">
+                      {selectedWeekMedia?.instagramCaption ||
+                        `ملخص صور الأسبوع ${safeSelectedWeek}`}
+                    </span>
+                  </div>
+                  {selectedIgExternal && (
+                    <a
+                      href={selectedIgExternal}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-bold text-pink-700 hover:underline inline-flex items-center gap-1 shrink-0"
+                    >
+                      <span>فتح على إنستغرام</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
+
+                <div className="rounded-2xl overflow-hidden bg-white border border-[#0b261d]/10 h-[380px]">
+                  <iframe
+                    src={selectedIgEmbed}
+                    title={
+                      selectedWeekMedia?.instagramCaption ||
+                      `منشور صور الأسبوع ${safeSelectedWeek}`
+                    }
+                    loading="lazy"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    className="w-full h-full border-0"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Bottom Layout (Notes removed from Parent Portal) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {student.weeklyTasks.length > 0 && (
+          <section className="lg:col-span-6 glass-panel rounded-3xl p-6 sm:p-7">
             <div className="flex items-center justify-between pb-4 border-b glass-divider">
               <div>
                 <h3 className="font-display font-bold text-xl text-[#0b261d]">
-                  ملاحظات المشرف التربوية
+                  المهام الأسبوعية للابن
                 </h3>
                 <p className="text-sm text-[#466357] mt-0.5">
-                  {showSupervisorContact
-                    ? `تحديثات مباشرة من ${leadSupervisor.name}`
-                    : `تحديثات مباشرة من فريق مجموعة ${group.name}`}
+                  المهام المضافة من مشرف مجموعة {group.name}
                 </p>
               </div>
-              <UserCheck size={20} className="text-emerald-700" />
+              <ListChecks size={20} className="text-emerald-700" />
             </div>
 
-            {studentNotes.length === 0 ? (
-              <p className="py-8 text-center text-sm text-[#5b7569]">
-                لا توجد ملاحظات مسجلة حالياً؛ أي ملاحظة يكتبها المشرف في بوابة المشرف ستظهر هنا مباشرة.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#0b261d]/8 mt-2">
-                {studentNotes.map((note) => (
-                  <div key={note.id} className="py-4 space-y-2.5">
-                    <div className="flex items-center gap-2 text-xs text-[#4a695c]">
-                      <span className="font-bold text-emerald-800">
-                        {showSupervisorContact ? note.author : `فريق ${group.name}`}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{note.dateLabel}</span>
-                    </div>
-
-                    {/* New Per-Trait Development & Treatment Lines */}
-                    {note.traitPlans && note.traitPlans.length > 0 ? (
-                      <div className="space-y-2">
-                        {note.traitPlans.map((tp, idx) => {
-                          const isPos = tp.kind === 'positive';
-                          return (
-                            <div
-                              key={`${tp.kind}-${tp.trait}-${idx}`}
-                              className={`rounded-2xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
-                                isPos
-                                  ? 'bg-emerald-600/8 border-emerald-700/20'
-                                  : 'bg-rose-600/8 border-rose-700/20'
-                              }`}
-                            >
-                              <div className="space-y-1">
-                                <span
-                                  className={`inline-block px-2.5 py-0.5 rounded-lg font-extrabold ${
-                                    isPos
-                                      ? 'bg-emerald-700 text-white'
-                                      : 'bg-rose-700 text-white'
-                                  }`}
-                                >
-                                  {tp.trait}
-                                </span>
-                                {tp.plan && (
-                                  <p className="text-[#0b261d] leading-relaxed">
-                                    <span className="font-extrabold text-[#375549] ml-1">
-                                      {isPos ? 'طريقة التطوير:' : 'طريقة العلاج:'}
-                                    </span>
-                                    {tp.plan}
-                                  </p>
-                                )}
-                              </div>
-
-                              {tp.plan && (
-                                <span
-                                  className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap shrink-0 self-start sm:self-center ${
-                                    tp.completed
-                                      ? 'bg-emerald-600/16 text-emerald-950'
-                                      : 'bg-amber-500/15 text-amber-900'
-                                  }`}
-                                >
-                                  {tp.completed ? 'تمت ✓' : 'قيد المتابعة'}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <>
-                        {((note.positiveTraits && note.positiveTraits.length > 0) ||
-                          (note.negativeTraits && note.negativeTraits.length > 0)) && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {note.positiveTraits?.map((trait) => (
-                              <span
-                                key={`p-${trait}`}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600/12 border border-emerald-700/25 text-emerald-900 text-xs font-bold"
-                              >
-                                {trait}
-                              </span>
-                            ))}
-                            {note.negativeTraits?.map((trait) => (
-                              <span
-                                key={`n-${trait}`}
-                                className="px-2.5 py-1 rounded-lg bg-rose-600/12 border border-rose-700/25 text-rose-900 text-xs font-bold"
-                              >
-                                {trait}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {note.treatmentPlan && (
-                          <div className="rounded-2xl bg-white/65 border border-[#0b261d]/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                            <div>
-                              <span className="font-extrabold text-[#375549] block mb-0.5">
-                                طريقة العلاج أو التطوير:
-                              </span>
-                              <p className="text-[#0b261d] leading-relaxed">{note.treatmentPlan}</p>
-                            </div>
-                            <span
-                              className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap shrink-0 self-start sm:self-center ${
-                                note.treatmentCompleted
-                                  ? 'bg-emerald-600/14 text-emerald-900'
-                                  : 'bg-amber-500/15 text-amber-900'
-                              }`}
-                            >
-                              {note.treatmentCompleted ? 'تمت المعالجة / التطوير ✓' : 'قيد المتابعة'}
-                            </span>
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                    {note.content && (
-                      <p className="text-sm text-[#0b261d] leading-relaxed">{note.content}</p>
+            <div className="divide-y divide-[#0b261d]/8 mt-2">
+              {student.weeklyTasks.map((task) => (
+                <div key={task.id} className="py-3 flex items-center justify-between gap-3 text-sm">
+                  <div className="min-w-0">
+                    <span className={task.completed ? 'text-[#0b261d] font-bold block' : 'text-[#375549] font-medium block'}>
+                      {task.title}
+                    </span>
+                    {task.description && (
+                      <span className="text-xs text-[#5b7569] block mt-0.5">{task.description}</span>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
+                  <span
+                    className={`text-xs font-bold whitespace-nowrap ${
+                      task.completed ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {task.completed ? 'مكتملة ✓' : 'قيد التنفيذ'}
+                  </span>
+                </div>
+              ))}
+            </div>
           </section>
-        </div>
+        )}
 
-        {/* Left Column (5 cols): Approved Weekly Schedule by Week + Supervisor Contact Card */}
-        <div className="lg:col-span-5 space-y-6">
-          <section className="glass-panel rounded-3xl p-6 sm:p-7 space-y-4">
+        {/* Approved Weekly Schedule by Week + Supervisor Contact Card */}
+        <div
+          className={
+            student.weeklyTasks.length > 0
+              ? 'lg:col-span-6 space-y-6'
+              : showSupervisorContact
+              ? 'lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start'
+              : 'lg:col-span-12 space-y-6'
+          }
+        >
+          <section
+            className={`glass-panel rounded-3xl p-6 sm:p-7 space-y-4 ${
+              student.weeklyTasks.length === 0 && showSupervisorContact ? 'lg:col-span-7' : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b glass-divider">
               <div>
                 <h3 className="font-display font-bold text-xl text-[#0b261d]">
@@ -510,9 +579,9 @@ export const ParentPortal: React.FC = () => {
               <CalendarRange size={20} className="text-emerald-700 shrink-0" />
             </div>
 
-            {/* Week Selector for Parent Weekly Schedule */}
+            {/* Week Selector for Parent Weekly Schedule (Only reached weeks) */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {Array.from({ length: semesterWeeks }, (_, i) => i + 1).map((w) => {
+              {reachedWeeks.map((w) => {
                 const approved = isScheduleApproved(w, student.groupId);
                 return (
                   <button
@@ -520,7 +589,7 @@ export const ParentPortal: React.FC = () => {
                     type="button"
                     onClick={() => setSelectedScheduleWeek(w)}
                     className={`min-w-[66px] h-9 px-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer tabular-nums transition-colors ${
-                      selectedScheduleWeek === w
+                      safeSelectedWeek === w
                         ? 'bg-[#0b5d44] text-white shadow-sm'
                         : approved
                         ? 'bg-white/75 text-[#0b261d] border border-emerald-700/25 hover:bg-white'
@@ -534,10 +603,10 @@ export const ParentPortal: React.FC = () => {
               })}
             </div>
 
-            {isScheduleApproved(selectedScheduleWeek, student.groupId) ? (
+            {isScheduleApproved(safeSelectedWeek, student.groupId) ? (
               <div className="space-y-2">
                 {timeSlots.map((slot) => {
-                  const entry = scheduleGrid[`${selectedScheduleWeek}:${student.groupId}:${slot.id}`];
+                  const entry = scheduleGrid[`${safeSelectedWeek}:${student.groupId}:${slot.id}`];
                   if (slot.isFixed) {
                     return (
                       <div
@@ -589,7 +658,7 @@ export const ParentPortal: React.FC = () => {
             ) : (
               <div className="rounded-2xl bg-white/60 border border-white/85 p-6 text-center space-y-1.5">
                 <p className="font-display font-bold text-sm text-[#0b261d]">
-                  الجدول الأسبوعي للأسبوع {selectedScheduleWeek} قيد الاعتماد
+                  الجدول الأسبوعي للأسبوع {safeSelectedWeek} قيد الاعتماد
                 </p>
                 <p className="text-xs text-[#4a695c] leading-relaxed">
                   سيظهر جدول لقاء مجموعة {group.name} لهذا الأسبوع فور اعتماده من المشرف أو الإدارة.
@@ -600,7 +669,11 @@ export const ParentPortal: React.FC = () => {
 
           {/* Direct Supervisor Card (Controlled per group by Admin toggle) */}
           {showSupervisorContact && (
-            <section className="glass-panel rounded-3xl p-6 sm:p-7 space-y-4">
+            <section
+              className={`glass-panel rounded-3xl p-6 sm:p-7 space-y-4 ${
+                student.weeklyTasks.length === 0 ? 'lg:col-span-5' : ''
+              }`}
+            >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <span className="text-xs font-bold text-emerald-800">مشرف المجموعة</span>
@@ -644,6 +717,8 @@ export const ParentPortal: React.FC = () => {
           )}
         </div>
       </div>
+        </>
+      )}
 
       {/* Quick Supervisor Communication Modal */}
       {showSupervisorContact && isMessageOpen && (

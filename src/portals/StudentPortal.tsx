@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
+  CalendarDays,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   FileText,
+  Flame,
+  HelpCircle,
   RotateCcw,
   Sparkles,
   Sprout,
@@ -14,6 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { MemoryArtwork } from '../components/BadgeIcon';
+import { DailySeerahCard } from '../components/DailySeerahCard';
+import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { getStudentRank, useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP, GROUP_MEMORIES } from '../data/seedData';
 import { GroupProgramType } from '../types/ghiras';
@@ -73,15 +78,26 @@ export const StudentPortal: React.FC = () => {
     getAgreedWeekValue,
     toggleTaskCompletion,
     getStudentEffectiveAttendance,
+    getStudentAttendanceStreak,
     groupPrograms,
     programSubmissions,
     submitProgramItem,
     unsubmitProgramItem,
+    programQuestions,
+    programQuestionAnswers,
+    answerProgramQuestion,
   } = useGhiras();
+
+  const [studentTab, setStudentTab] = useState<'journey' | 'calendar'>('journey');
 
   // Draft proof photos & text reflections keyed by `${programId}:${itemId}`
   const [draftPhotos, setDraftPhotos] = useState<Record<string, string>>({});
   const [draftTexts, setDraftTexts] = useState<Record<string, string>>({});
+  const [draftReadingAnswers, setDraftReadingAnswers] = useState<Record<string, string[]>>({});
+  const [photoZoomOpen, setPhotoZoomOpen] = useState<boolean>(false);
+  // Draft answers for program questions
+  const [draftChoices, setDraftChoices] = useState<Record<string, number>>({});
+  const [draftQuestionTexts, setDraftQuestionTexts] = useState<Record<string, string>>({});
   const [previewAttachment, setPreviewAttachment] = useState<{
     title: string;
     dataUrl: string;
@@ -97,6 +113,17 @@ export const StudentPortal: React.FC = () => {
   const agreedValue = getAgreedWeekValue(student.groupId, activeWeek);
   const rankInfo = getStudentRank(student.points);
   const attendanceRate = getStudentEffectiveAttendance(student);
+  const attendanceStreak = getStudentAttendanceStreak(student);
+  const streakLabel =
+    attendanceStreak === 0
+      ? 'ابدأ السلسلة السبت'
+      : attendanceStreak === 1
+        ? 'أسبوع متتالي'
+        : attendanceStreak === 2
+          ? 'أسبوعان متتاليان'
+          : attendanceStreak <= 10
+            ? 'أسابيع متتالية'
+            : 'أسبوعاً متتالياً';
 
   const groupRanking = useMemo(() => {
     const peers = students
@@ -112,6 +139,19 @@ export const StudentPortal: React.FC = () => {
   const myGroupPrograms = useMemo(
     () => groupPrograms.filter((p) => p.groupId === student.groupId),
     [groupPrograms, student.groupId]
+  );
+
+  // Program questions strictly for student's group
+  const myGroupQuestions = useMemo(
+    () => programQuestions.filter((q) => q.groupId === student.groupId),
+    [programQuestions, student.groupId]
+  );
+
+  const unansweredQuestionsCount = useMemo(
+    () =>
+      myGroupQuestions.filter((q) => !programQuestionAnswers[`${student.id}:${q.id}`]?.isCorrect)
+        .length,
+    [myGroupQuestions, programQuestionAnswers, student.id]
   );
 
   // Memories strictly for the student's own group only
@@ -174,8 +214,40 @@ export const StudentPortal: React.FC = () => {
         )}
       </div>
 
-      {/* Focal Emerald Liquid Glass Hero Card */}
-      <section className="glass-emerald-focal rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden">
+      {/* Student Portal View Switcher: Journey vs Full-Semester Calendar */}
+      <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-white/55 border border-white/80 w-fit max-w-full overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setStudentTab('journey')}
+          className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+            studentTab === 'journey'
+              ? 'bg-[#0b5d44] text-white shadow-sm'
+              : 'text-[#28473b] hover:bg-white/70'
+          }`}
+        >
+          <Sprout size={16} />
+          <span>رحلتي وبرامجي</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setStudentTab('calendar')}
+          className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+            studentTab === 'calendar'
+              ? 'bg-[#0b5d44] text-white shadow-sm'
+              : 'text-[#28473b] hover:bg-white/70'
+          }`}
+        >
+          <CalendarDays size={16} />
+          <span>الروزنامة الفصلية</span>
+        </button>
+      </div>
+
+      {studentTab === 'calendar' ? (
+        <SemesterCalendarView viewerAudience="students" viewerGroupId={student.groupId} />
+      ) : (
+        <>
+          {/* Focal Emerald Liquid Glass Hero Card */}
+          <section className="glass-emerald-focal rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden">
         {/* Subtle Organic Geometric Background Linework */}
         <svg
           viewBox="0 0 600 220"
@@ -195,11 +267,18 @@ export const StudentPortal: React.FC = () => {
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-2xl bg-white/18 backdrop-blur-md border border-white/35 flex items-center justify-center shrink-0 overflow-hidden">
                 {student.photoDataUrl ? (
-                  <img
-                    src={student.photoDataUrl}
-                    alt={student.name}
-                    className="w-full h-full object-cover"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setPhotoZoomOpen(true)}
+                    title="اضغط لتكبير الصورة"
+                    className="w-full h-full cursor-zoom-in"
+                  >
+                    <img
+                      src={student.photoDataUrl}
+                      alt={student.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
                 ) : (
                   <Sprout size={32} className="text-amber-200" />
                 )}
@@ -230,29 +309,63 @@ export const StudentPortal: React.FC = () => {
             </div>
           </div>
 
-          {/* Live Points & Quick Stats */}
-          <div className="lg:col-span-5 grid grid-cols-2 gap-3 sm:gap-4 pt-2 lg:pt-0 lg:border-r lg:border-white/20 lg:pr-6">
-            <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/25 p-3.5 text-center">
+          {/* Live Points, Rank & Consecutive Attendance Streak */}
+          <div className="lg:col-span-5 grid grid-cols-3 gap-2.5 sm:gap-3 pt-2 lg:pt-0 lg:border-r lg:border-white/20 lg:pr-5">
+            <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/25 p-3 text-center">
               <div className="flex items-center justify-center gap-1 text-amber-200 mb-1">
-                <Star size={16} className="fill-amber-300 text-amber-300" />
-                <span className="text-xs font-bold">النقاط</span>
+                <Star size={15} className="fill-amber-300 text-amber-300 shrink-0" />
+                <span className="text-[11px] sm:text-xs font-bold">النقاط</span>
               </div>
-              <div className="font-display font-extrabold text-2xl sm:text-3xl text-white tabular-nums">
+              <div className="font-display font-extrabold text-xl sm:text-2xl text-white tabular-nums">
                 {student.points}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/25 p-3.5 text-center">
+            <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/25 p-3 text-center">
               <div className="flex items-center justify-center gap-1 text-emerald-100 mb-1">
-                <TrendingUp size={16} />
-                <span className="text-xs font-bold">ترتيبك بالمجموعة</span>
+                <TrendingUp size={15} className="shrink-0" />
+                <span className="text-[11px] sm:text-xs font-bold">الترتيب</span>
               </div>
-              <div className="font-display font-extrabold text-2xl sm:text-3xl text-white tabular-nums">
+              <div className="font-display font-extrabold text-xl sm:text-2xl text-white tabular-nums">
                 #{groupRanking.pos}
-                <span className="text-xs font-medium text-emerald-200/80 block mt-0.5">
-                  من {groupRanking.total} · حضور {attendanceRate}٪
+                <span className="text-[10px] sm:text-[11px] font-medium text-emerald-200/85 block mt-0.5">
+                  من {groupRanking.total} · {attendanceRate}٪
                 </span>
               </div>
+            </div>
+
+            <div
+              className={`rounded-2xl backdrop-blur-md border p-3 text-center transition-all ${
+                attendanceStreak > 0
+                  ? 'bg-gradient-to-b from-orange-500/30 to-amber-600/20 border-orange-300/50 shadow-[0_0_24px_rgba(251,146,60,0.25)]'
+                  : 'bg-white/10 border-white/20'
+              }`}
+              title="عدد الأسابيع المتتالية التي حضر فيها الطالب دون غياب"
+            >
+              <div className="flex items-center justify-center gap-1 text-orange-200 mb-1">
+                <Flame
+                  size={16}
+                  className={
+                    attendanceStreak > 0
+                      ? 'fill-orange-400 text-amber-200 shrink-0 drop-shadow-[0_0_6px_rgba(251,146,60,0.85)]'
+                      : 'text-white/55 shrink-0'
+                  }
+                />
+                <span className="text-[11px] sm:text-xs font-bold">متتالي</span>
+              </div>
+              <div className="font-display font-extrabold text-xl sm:text-2xl text-white tabular-nums flex items-center justify-center gap-1">
+                <span>{attendanceStreak}</span>
+                {attendanceStreak > 0 && (
+                  <Flame
+                    size={18}
+                    className="fill-orange-400 text-amber-200 shrink-0 animate-pulse"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+              <span className="text-[10px] sm:text-[11px] font-medium text-orange-100/90 block mt-0.5 leading-tight">
+                {streakLabel}
+              </span>
             </div>
           </div>
         </div>
@@ -260,8 +373,220 @@ export const StudentPortal: React.FC = () => {
 
       {/* Main Two-Column Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Right Column (7 cols): Interactive Group Programs + Weekly Values Tasks */}
+        {/* Right Column (7 cols): Daily Seerah Quiz + Program Questions + Interactive Group Programs */}
         <div className="lg:col-span-7 space-y-6">
+          {/* Daily Seerah Question Card (Disabled on Saturday, +2 pts, Difficulty by Group Level) */}
+          <DailySeerahCard student={student} />
+
+          {/* Supervisor Program Questions Card */}
+          {myGroupQuestions.length > 0 && (
+            <section className="glass-panel rounded-3xl p-6 sm:p-7 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b glass-divider">
+                <div>
+                  <h3 className="font-display font-bold text-xl text-[#0b261d] flex items-center gap-2">
+                    <HelpCircle size={20} className="text-emerald-700" />
+                    <span>أسئلة حول البرنامج</span>
+                  </h3>
+                  <p className="text-sm text-[#466357] mt-0.5">
+                    أجب على أسئلة مشرف مجموعتك واكسب النقاط فوراً عند كل إجابة صحيحة
+                  </p>
+                </div>
+                <span
+                  className={`text-xs font-extrabold px-3 py-1 rounded-xl border tabular-nums ${
+                    unansweredQuestionsCount > 0
+                      ? 'bg-amber-500/15 text-amber-900 border-amber-600/25'
+                      : 'bg-emerald-600/12 text-emerald-900 border-emerald-700/20'
+                  }`}
+                >
+                  {unansweredQuestionsCount > 0
+                    ? `متبقٍ ${unansweredQuestionsCount} ${unansweredQuestionsCount === 1 ? 'سؤال' : 'أسئلة'}`
+                    : 'أجبت على جميع الأسئلة'}
+                </span>
+              </div>
+
+              <div className="space-y-4">
+                {myGroupQuestions.map((question) => {
+                  const ansKey = `${student.id}:${question.id}`;
+                  const existingAns = programQuestionAnswers[ansKey];
+                  const isSolved = Boolean(existingAns?.isCorrect);
+                  const isWrongAttempt = Boolean(existingAns && !existingAns.isCorrect);
+                  const selectedIdx =
+                    draftChoices[question.id] ?? existingAns?.selectedOptionIndex;
+                  const draftAnswerText = draftQuestionTexts[question.id] ?? '';
+
+                  return (
+                    <div
+                      key={question.id}
+                      className={`rounded-2xl p-4 sm:p-5 border space-y-3.5 transition-colors ${
+                        isSolved
+                          ? 'bg-emerald-50/75 border-emerald-700/25'
+                          : 'bg-white/70 border-white/90'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#4a695c]">
+                            <span className="font-extrabold text-emerald-800">
+                              {question.programTitle}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">الأسبوع {question.weekNumber}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {question.kind === 'multiple_choice'
+                                ? 'اختيار من متعدد'
+                                : 'إجابة مفتوحة'}
+                            </span>
+                          </div>
+                          <h4 className="font-display font-bold text-base text-[#0b261d] leading-relaxed">
+                            {question.prompt}
+                          </h4>
+                        </div>
+                        <span
+                          className={`text-xs font-extrabold px-2.5 py-1 rounded-xl tabular-nums shrink-0 ${
+                            isSolved
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-amber-500/15 text-amber-900 border border-amber-600/25'
+                          }`}
+                        >
+                          {isSolved
+                            ? `مكتسب +${existingAns?.pointsAwarded ?? question.points} نقطة`
+                            : `+${question.points} نقطة`}
+                        </span>
+                      </div>
+
+                      {isSolved ? (
+                        <div className="rounded-xl bg-white/80 border border-emerald-700/15 p-3 flex items-start gap-2.5">
+                          <CheckCircle2 size={18} className="text-emerald-700 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5 text-xs sm:text-sm">
+                            <p className="font-bold text-emerald-900">
+                              أحسنت! تم احتساب إجابتك وإضافة {existingAns?.pointsAwarded ?? question.points} نقطة لرصيدك.
+                            </p>
+                            {question.kind === 'multiple_choice' && question.options ? (
+                              <p className="text-[#355548]">
+                                الإجابة الصحيحة:{' '}
+                                <span className="font-bold">
+                                  {question.options[question.correctOptionIndex ?? 0]}
+                                </span>
+                              </p>
+                            ) : (
+                              <p className="text-[#355548] leading-relaxed">
+                                إجابتك: <span className="font-bold">{existingAns?.textAnswer}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ) : question.kind === 'multiple_choice' && question.options ? (
+                        <div className="space-y-2.5">
+                          <div className="grid grid-cols-1 gap-2">
+                            {question.options.map((opt, idx) => {
+                              const picked = selectedIdx === idx;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() =>
+                                    setDraftChoices((prev) => ({
+                                      ...prev,
+                                      [question.id]: idx,
+                                    }))
+                                  }
+                                  className={`w-full text-right rounded-xl px-3.5 py-2.5 border text-sm font-semibold transition-all flex items-center gap-2.5 cursor-pointer ${
+                                    picked
+                                      ? 'bg-[#0b5d44]/10 border-[#0b5d44] text-[#0b261d] shadow-xs'
+                                      : 'bg-white/85 border-[#0b261d]/10 text-[#28473b] hover:bg-white'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                                      picked
+                                        ? 'border-[#0b5d44] bg-[#0b5d44]'
+                                        : 'border-[#0b261d]/25'
+                                    }`}
+                                  >
+                                    {picked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                  </span>
+                                  <span>{opt}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {isWrongAttempt && (
+                            <p className="text-xs font-bold text-amber-800 bg-amber-500/12 border border-amber-600/20 rounded-xl px-3 py-2">
+                              إجابتك السابقة لم تكن صحيحة — فكّر قليلاً واختر إجابة أخرى لتحصل على النقاط!
+                            </p>
+                          )}
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={typeof selectedIdx !== 'number'}
+                              onClick={() =>
+                                answerProgramQuestion(student.id, question.id, {
+                                  selectedOptionIndex: selectedIdx,
+                                })
+                              }
+                              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors ${
+                                typeof selectedIdx === 'number'
+                                  ? 'bg-[#0b5d44] text-white hover:bg-[#084c37] cursor-pointer shadow-sm'
+                                  : 'bg-[#0b261d]/12 text-[#5b7569] cursor-not-allowed'
+                              }`}
+                            >
+                              <Check size={15} />
+                              <span>إرسال الإجابة (+{question.points} نقطة)</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <textarea
+                            rows={2}
+                            value={draftAnswerText}
+                            onChange={(e) =>
+                              setDraftQuestionTexts((prev) => ({
+                                ...prev,
+                                [question.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="اكتب إجابتك هنا..."
+                            className="w-full glass-input rounded-xl p-3 text-sm text-[#0b261d] resize-none"
+                          />
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={!draftAnswerText.trim()}
+                              onClick={() => {
+                                const res = answerProgramQuestion(student.id, question.id, {
+                                  textAnswer: draftAnswerText,
+                                });
+                                if (res.correct) {
+                                  setDraftQuestionTexts((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[question.id];
+                                    return copy;
+                                  });
+                                }
+                              }}
+                              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors ${
+                                draftAnswerText.trim()
+                                  ? 'bg-[#0b5d44] text-white hover:bg-[#084c37] cursor-pointer shadow-sm'
+                                  : 'bg-[#0b261d]/12 text-[#5b7569] cursor-not-allowed'
+                              }`}
+                            >
+                              <Check size={15} />
+                              <span>حفظ الإجابة (+{question.points} نقطة)</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Interactive Group Programs created by the group supervisor */}
           <section className="glass-panel rounded-3xl p-6 sm:p-7 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b glass-divider">
@@ -332,9 +657,15 @@ export const StudentPortal: React.FC = () => {
                           const isCompleted = Boolean(existingSub?.completed);
                           const draftPhoto = draftPhotos[key] || '';
                           const draftText = draftTexts[key] || '';
+                          const readingQs = item.readingQuestions ?? [];
+                          const draftAnswers = draftReadingAnswers[key] ?? [];
+                          const allReadingAnswered =
+                            readingQs.length === 0 ||
+                            readingQs.every((_, qi) => (draftAnswers[qi] ?? '').trim().length > 0);
                           const canSubmit =
                             (!item.requirePhotoProof || Boolean(draftPhoto)) &&
-                            (!item.requireTextResponse || draftText.trim().length > 0);
+                            (!item.requireTextResponse || draftText.trim().length > 0) &&
+                            allReadingAnswered;
 
                           return (
                             <div
@@ -423,6 +754,23 @@ export const StudentPortal: React.FC = () => {
                                           «{existingSub.textResponse}»
                                         </p>
                                       )}
+                                      {readingQs.length > 0 && existingSub.readingAnswers && (
+                                        <div className="mt-1.5 space-y-1">
+                                          {readingQs.map((qText, qi) => (
+                                            <div
+                                              key={qi}
+                                              className="text-[11px] bg-white/75 rounded-lg px-2 py-1 border border-emerald-700/15"
+                                            >
+                                              <span className="font-bold text-emerald-900 block">
+                                                س{qi + 1}: {qText}
+                                              </span>
+                                              <span className="text-[#28473b]">
+                                                {existingSub.readingAnswers?.[qi] || '—'}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
                                       <span className="text-[11px] text-[#5b7569] block">
                                         {existingSub.submittedAt}
                                       </span>
@@ -467,6 +815,35 @@ export const StudentPortal: React.FC = () => {
                                     </div>
                                   )}
 
+                                  {readingQs.length > 0 && (
+                                    <div className="rounded-xl bg-emerald-600/6 border border-emerald-700/18 p-3 space-y-2.5">
+                                      <span className="text-xs font-extrabold text-emerald-900 block">
+                                        أسئلة ورد القراءة (أجب عنها لإتمام الخطوة):
+                                      </span>
+                                      {readingQs.map((qText, qi) => (
+                                        <div key={qi} className="space-y-1">
+                                          <label className="block text-xs font-bold text-[#0b261d]">
+                                            {qi + 1}. {qText}
+                                          </label>
+                                          <textarea
+                                            rows={2}
+                                            value={draftAnswers[qi] ?? ''}
+                                            onChange={(e) => {
+                                              const val = e.target.value;
+                                              setDraftReadingAnswers((prev) => {
+                                                const nextArr = [...(prev[key] ?? [])];
+                                                nextArr[qi] = val;
+                                                return { ...prev, [key]: nextArr };
+                                              });
+                                            }}
+                                            placeholder="اكتب إجابتك هنا..."
+                                            className="w-full glass-input rounded-xl p-2 text-xs text-[#0b261d] resize-none"
+                                          />
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+
                                   {item.requireTextResponse && (
                                     <textarea
                                       rows={2}
@@ -490,6 +867,10 @@ export const StudentPortal: React.FC = () => {
                                         submitProgramItem(student.id, program.id, item.id, {
                                           photoProofDataUrl: draftPhoto || undefined,
                                           textResponse: draftText.trim() || undefined,
+                                          readingAnswers:
+                                            readingQs.length > 0
+                                              ? readingQs.map((_, qi) => (draftAnswers[qi] ?? '').trim())
+                                              : undefined,
                                         });
                                         setDraftPhotos((prev) => {
                                           const copy = { ...prev };
@@ -497,6 +878,11 @@ export const StudentPortal: React.FC = () => {
                                           return copy;
                                         });
                                         setDraftTexts((prev) => {
+                                          const copy = { ...prev };
+                                          delete copy[key];
+                                          return copy;
+                                        });
+                                        setDraftReadingAnswers((prev) => {
                                           const copy = { ...prev };
                                           delete copy[key];
                                           return copy;
@@ -632,6 +1018,8 @@ export const StudentPortal: React.FC = () => {
           </section>
         </div>
       </div>
+        </>
+      )}
 
       {/* Attachment / Reading Page / Proof Photo Preview Modal */}
       {previewAttachment && (
@@ -676,6 +1064,37 @@ export const StudentPortal: React.FC = () => {
                 />
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {photoZoomOpen && student.photoDataUrl && (
+        <div
+          className="fixed inset-0 z-[100] bg-[#061812]/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setPhotoZoomOpen(false)}
+        >
+          <div
+            className="relative max-w-md w-full bg-white/95 rounded-3xl p-4 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-display font-extrabold text-base text-[#0b261d] truncate">
+                {student.name}
+              </p>
+              <button
+                type="button"
+                onClick={() => setPhotoZoomOpen(false)}
+                aria-label="إغلاق الصورة"
+                className="w-9 h-9 rounded-xl glass-control flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <img
+              src={student.photoDataUrl}
+              alt={student.name}
+              className="w-full max-h-[70vh] object-contain rounded-2xl bg-[#0b261d]/5"
+            />
           </div>
         </div>
       )}

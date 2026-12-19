@@ -1,13 +1,19 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  Bell,
   CheckCircle2,
   LogOut,
   RotateCcw,
   X,
 } from 'lucide-react';
+import { AnnouncementPopupModal } from './AnnouncementPopupModal';
 import { useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP, OFFICIAL_LOGOS } from '../data/seedData';
 import { RoleId } from '../types/ghiras';
+import {
+  getSessionRecipientIdentity,
+  isAnnouncementReadBy,
+} from '../utils/announcementFormat';
 
 const ROLE_LABELS: Record<RoleId, string> = {
   student: 'بوابة الطالب',
@@ -20,7 +26,33 @@ const ROLE_LABELS: Record<RoleId, string> = {
 };
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, logoutToGateway, toasts, dismissToast, resetDemoData } = useGhiras();
+  const {
+    session,
+    activeStudentId,
+    students,
+    announcements,
+    activeSemester,
+    logoutToGateway,
+    toasts,
+    dismissToast,
+    resetDemoData,
+  } = useGhiras();
+
+  const [inboxOpen, setInboxOpen] = useState(false);
+
+  const recipientIdentity = useMemo(
+    () => getSessionRecipientIdentity(session, activeStudentId, students),
+    [session, activeStudentId, students]
+  );
+
+  const unreadAnnouncementCount = useMemo(() => {
+    if (!recipientIdentity) return 0;
+    return announcements.filter(
+      (a) =>
+        a.recipients.some(recipientIdentity.matchFn) &&
+        !isAnnouncementReadBy(a, recipientIdentity.key, recipientIdentity.name)
+    ).length;
+  }, [announcements, recipientIdentity]);
 
   const roleLabel = session ? ROLE_LABELS[session.role] : '';
   const groupName = session?.groupId ? GROUP_MAP[session.groupId]?.name : null;
@@ -70,6 +102,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     </span>
                   </>
                 )}
+                <span aria-hidden="true" className="text-[#6e8a7d]">·</span>
+                <span className="font-bold text-[#375549] truncate max-w-[190px]">
+                  {activeSemester.name}
+                </span>
               </div>
             )}
 
@@ -85,6 +121,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   />
                 </div>
               </div>
+
+              {recipientIdentity && (
+                <button
+                  type="button"
+                  onClick={() => setInboxOpen(true)}
+                  title="الإعلانات والرسائل"
+                  className="relative glass-control h-10 w-10 sm:w-auto sm:px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-bold text-[#28473b] hover:text-[#0b261d] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Bell size={15} className={unreadAnnouncementCount > 0 ? 'text-amber-600' : 'text-emerald-700'} />
+                  <span className="hidden xl:inline">الإعلانات</span>
+                  {unreadAnnouncementCount > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                      {unreadAnnouncementCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -110,12 +163,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </header>
 
       {/* Main Content Stage */}
-      <main className="relative z-10 flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+      <main className="relative flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
         {children}
       </main>
 
       {/* Quiet Glass Footer */}
-      <footer className="relative z-10 mt-10 border-t border-white/60 bg-white/30 backdrop-blur-md">
+      <footer className="relative mt-10 border-t border-white/60 bg-white/30 backdrop-blur-md">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#466357]">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-white/95 border border-white p-0.5 flex items-center justify-center shadow-xs">
@@ -180,6 +233,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         ))}
       </div>
+
+      {/* Targeted Personalized Announcements Popup & Inbox */}
+      <AnnouncementPopupModal
+        inboxOpen={inboxOpen}
+        onCloseInbox={() => setInboxOpen(false)}
+      />
     </div>
   );
 };

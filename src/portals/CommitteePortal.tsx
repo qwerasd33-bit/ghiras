@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Award,
   BookOpen,
+  CalendarDays,
   CalendarRange,
   Check,
   Dumbbell,
@@ -26,6 +27,7 @@ import {
 } from 'recharts';
 import { MasterScheduleMatrix } from '../components/MasterScheduleMatrix';
 import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
+import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP, GROUPS } from '../data/seedData';
 import {
@@ -60,7 +62,7 @@ export const CommitteePortal: React.FC = () => {
   } = useGhiras();
 
   const [activeTab, setActiveTab] = useState<
-    'competitions' | 'points' | 'schedule' | 'evaluations'
+    'competitions' | 'points' | 'schedule' | 'evaluations' | 'calendar'
   >('competitions');
   const [evalTarget, setEvalTarget] = useState<{
     groupId: GroupId;
@@ -345,6 +347,19 @@ export const CommitteePortal: React.FC = () => {
           >
             <Award size={16} />
             <span>تقييم المسابقات والرياضي ({committeeEvaluablePrograms.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('calendar')}
+            className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'calendar'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <CalendarDays size={16} />
+            <span>الروزنامة الفصلية</span>
           </button>
         </div>
       </div>
@@ -1332,6 +1347,9 @@ export const CommitteePortal: React.FC = () => {
           )}
         </section>
       )}
+
+      {/* TAB 5: Full-Semester Calendar (الروزنامة الفصلية) */}
+      {activeTab === 'calendar' && <SemesterCalendarView viewerAudience="committees" />}
 
       {/* Program Evaluation Modal for Committee */}
       <ProgramEvaluationModal

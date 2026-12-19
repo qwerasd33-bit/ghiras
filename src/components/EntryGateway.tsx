@@ -7,6 +7,7 @@ import {
   Lock,
   Search,
   ShieldCheck,
+  Trophy,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -21,6 +22,8 @@ import {
   SUPPORT_MEMBERS,
 } from '../data/seedData';
 import { GroupId, GroupInfo } from '../types/ghiras';
+import { OFFICIAL_SOCIAL_LINKS } from '../utils/mediaEmbeds';
+import { HomeLeaderboardPanel } from './HomeLeaderboardPanel';
 
 type GatewayTab = 'student' | 'parent' | 'staff';
 
@@ -36,6 +39,7 @@ export const EntryGateway: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<GatewayTab>('student');
   const [showDemoPins, setShowDemoPins] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
 
   // Student & Parent state — group dropdown & student dropdown starting with empty placeholder "اسم الطالب"
   const [selectedGroupId, setSelectedGroupId] = useState<GroupId | ''>('');
@@ -155,7 +159,7 @@ export const EntryGateway: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen relative flex items-center justify-center p-4 sm:p-6 text-[#0b261d]">
+    <div className="min-h-screen relative flex flex-col items-center justify-center gap-6 p-4 sm:p-6 text-[#0b261d]">
       {/* Ambient Liquid Mesh Gradient Canvas */}
       <div className="ambient-canvas" aria-hidden="true">
         <div className="ambient-orb ambient-orb-1" />
@@ -164,7 +168,7 @@ export const EntryGateway: React.FC = () => {
         <div className="ambient-orb ambient-orb-4" />
       </div>
 
-      {/* Single Centered Minimalist Liquid Glass Card */}
+      {/* Centered Single Login Card */}
       <main className="relative z-10 w-full max-w-[460px]">
         <section className="glass-panel-strong rounded-[32px] p-6 sm:p-8 space-y-6">
           {/* Minimal Brand Header */}
@@ -547,6 +551,16 @@ export const EntryGateway: React.FC = () => {
             </div>
           )}
 
+          {/* Results Board Button (opens top students per group in a modal) */}
+          <button
+            type="button"
+            onClick={() => setShowLeaderboard(true)}
+            className="w-full min-h-[46px] rounded-2xl bg-amber-400/20 hover:bg-amber-400/32 border border-amber-500/40 text-amber-950 font-display font-extrabold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Trophy size={17} className="text-amber-800" />
+            <span>لوحة النتائج</span>
+          </button>
+
           {/* Subtle Collapsed Accordion for Demo Access Codes */}
           <div className="pt-2 border-t glass-divider">
             <button
@@ -630,6 +644,81 @@ export const EntryGateway: React.FC = () => {
           </div>
         </section>
       </main>
+
+      {/* Official Social & Location Footer */}
+      <footer className="relative z-10 w-full max-w-[920px] glass-panel rounded-[26px] px-5 py-4 sm:px-7">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="text-center sm:text-right">
+            <p className="font-display font-bold text-sm text-[#0b261d]">
+              تابعنا وتواصل معنا
+            </p>
+            <p className="text-[11px] text-[#4a695c]">
+              القنوات الرسمية لبرامج تكوين القيم · غراس
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-center gap-2.5">
+            {OFFICIAL_SOCIAL_LINKS.map((item) => {
+              const styleClass =
+                item.id === 'youtube'
+                  ? 'bg-red-600/10 hover:bg-red-600 text-red-700 hover:text-white border-red-600/20'
+                  : item.id === 'instagram'
+                  ? 'bg-pink-600/10 hover:bg-pink-600 text-pink-700 hover:text-white border-pink-600/20'
+                  : item.id === 'snapchat'
+                  ? 'bg-amber-400/20 hover:bg-amber-400 text-amber-950 border-amber-500/35'
+                  : 'bg-emerald-600/10 hover:bg-[#0b5d44] text-emerald-800 hover:text-white border-emerald-700/20';
+
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${item.label} - ${item.handle}`}
+                  className={`min-h-[42px] px-3.5 py-2 rounded-2xl border text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all ${styleClass}`}
+                >
+                  {item.id === 'youtube' && (
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
+                      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                    </svg>
+                  )}
+                  {item.id === 'instagram' && (
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
+                      <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 1 0 0 12.324 6.162 6.162 0 0 0 0-12.324zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.406-11.845a1.44 1.44 0 1 0 0 2.881 1.44 1.44 0 0 0 0-2.881z" />
+                    </svg>
+                  )}
+                  {item.id === 'snapchat' && (
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
+                      <path d="M12.206.793c.99 0 4.347.276 5.93 3.821.529 1.193.403 3.219.299 4.847l-.003.06c-.012.18-.022.345-.03.51.075.045.203.09.401.09.3-.016.659-.12 1.033-.301.165-.088.344-.104.464-.104.182 0 .359.029.509.09.45.149.734.479.734.838.015.449-.39.839-1.213 1.168-.089.029-.209.075-.344.119-.45.135-1.139.36-1.333.81-.09.224-.061.524.12.868l.015.015c.06.136 1.526 3.475 4.791 4.014.255.044.435.27.42.509 0 .075-.015.149-.045.225-.24.569-1.273.988-3.146 1.271-.059.091-.12.375-.164.57-.029.179-.074.36-.134.553-.076.271-.27.405-.555.405h-.03c-.135 0-.313-.031-.538-.074-.36-.075-.765-.135-1.273-.135-.3 0-.599.015-.913.074-.6.104-1.123.464-1.723.884-.853.599-1.826 1.288-3.294 1.288-.06 0-.119-.015-.18-.015h-.149c-1.468 0-2.427-.675-3.279-1.288-.599-.42-1.107-.779-1.707-.884-.314-.045-.629-.074-.928-.074-.54 0-.958.089-1.272.149-.211.043-.391.074-.54.074-.374 0-.523-.224-.583-.42-.061-.192-.09-.389-.135-.567-.046-.181-.105-.494-.166-.57-1.918-.222-2.95-.642-3.189-1.226-.031-.063-.052-.15-.055-.225-.015-.243.165-.465.42-.509 3.264-.54 4.73-3.879 4.791-4.02l.016-.029c.18-.345.224-.645.119-.869-.195-.434-.884-.658-1.332-.809-.121-.029-.24-.074-.346-.119-1.107-.435-1.252-.93-1.197-1.273.09-.479.674-.793 1.168-.793.146 0 .27.029.383.074.42.194.789.3 1.104.3.234 0 .384-.06.465-.105l-.046-.569c-.098-1.626-.225-3.651.307-4.837C7.392 1.077 10.739.807 11.727.807l.419-.015h.06z" />
+                    </svg>
+                  )}
+                  {item.id === 'maps' && (
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
+                      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z" />
+                    </svg>
+                  )}
+                  <span>{item.label}</span>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      </footer>
+
+      {/* Results Board Modal */}
+      {showLeaderboard && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0b261d]/35 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowLeaderboard(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[32px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <HomeLeaderboardPanel onClose={() => setShowLeaderboard(false)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

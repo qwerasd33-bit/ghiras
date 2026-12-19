@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarDays,
   CalendarRange,
   Camera,
   CheckCircle2,
@@ -7,6 +8,7 @@ import {
   Loader2,
   MessageCircle,
   Palette,
+  PlaySquare,
   QrCode,
   Receipt,
   ShoppingBag,
@@ -14,6 +16,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { SemesterCalendarView } from '../components/SemesterCalendarView';
+import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
 import { useGhiras } from '../context/GhirasContext';
 import {
   ALL_STAFF_ROSTER,
@@ -41,7 +45,9 @@ type SupportTab =
   | 'purchases'
   | 'designs'
   | 'invoices'
-  | 'students_attendance';
+  | 'weekly_media'
+  | 'students_attendance'
+  | 'calendar';
 
 const PURCHASE_STATUS_META: Record<PurchaseStatus, { label: string; tone: string }> = {
   pending: { label: 'قيد المراجعة', tone: 'bg-amber-500/15 text-amber-900' },
@@ -399,7 +405,9 @@ export const SupportServicesPortal: React.FC = () => {
             { id: 'purchases', label: `المشتريات (${purchaseRequests.length})`, icon: ShoppingBag },
             { id: 'designs', label: `طلبات التصاميم (${designRequests.length})`, icon: Palette },
             { id: 'invoices', label: `رفع فاتورة (${invoices.length})`, icon: Receipt },
+            { id: 'weekly_media', label: 'ميديا الأسبوع', icon: PlaySquare },
             { id: 'students_attendance', label: 'التحضير العام للطلاب', icon: ClipboardCheck },
+            { id: 'calendar', label: 'الروزنامة الفصلية', icon: CalendarDays },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -1117,6 +1125,12 @@ export const SupportServicesPortal: React.FC = () => {
       )}
 
       {/* Live ZATCA QR Camera Modal */}
+      {/* TAB: Weekly Meeting Media (يوتيوب وإنستغرام الأسبوعي) */}
+      {activeTab === 'weekly_media' && <WeeklyMediaManager />}
+
+      {/* TAB 6: Full-Semester Calendar (الروزنامة الفصلية) */}
+      {activeTab === 'calendar' && <SemesterCalendarView viewerAudience="committees" />}
+
       {isLiveQrOpen && (
         <div
           className="fixed inset-0 z-50 bg-[#0b261d]/65 backdrop-blur-sm flex items-center justify-center p-4"

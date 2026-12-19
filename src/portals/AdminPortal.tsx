@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Bell,
   BookMarked,
+  CalendarDays,
   CalendarRange,
   Check,
   CheckCircle2,
@@ -10,8 +11,11 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Layers,
   LayoutDashboard,
+  Megaphone,
   MessageCircle,
+  PlaySquare,
   Plus,
   RotateCcw,
   Search,
@@ -35,9 +39,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { AdminAnnouncementsTab } from '../components/AdminAnnouncementsTab';
+import { AdminSemestersTab } from '../components/AdminSemestersTab';
 import { AdminTripsTab } from '../components/AdminTripsTab';
+import { CurriculumExcelUploader } from '../components/CurriculumExcelUploader';
 import { MasterScheduleMatrix } from '../components/MasterScheduleMatrix';
+import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { StudentSocialProfileModal } from '../components/StudentSocialProfileModal';
+import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
 import { WhatsAppButton } from '../components/WhatsAppButton';
 import { useGhiras } from '../context/GhirasContext';
 import { FAMILY_LABELS, GROUP_TO_FAMILY } from '../data/officialCurriculum';
@@ -108,6 +117,11 @@ export const AdminPortal: React.FC = () => {
     toggleScheduleApproval,
     setAllSchedulesApprovalForWeek,
     tripPlans,
+    semesters,
+    activeSemester,
+    switchSemester,
+    importCurriculumBagFromExcel,
+    announcements,
   } = useGhiras();
 
   const pendingTripsCount = useMemo(
@@ -118,11 +132,15 @@ export const AdminPortal: React.FC = () => {
   // Default tab is comprehensive Overview Dashboard ('overview')
   const [adminTab, setAdminTab] = useState<
     | 'overview'
+    | 'semesters'
+    | 'calendar'
     | 'master_schedule'
     | 'alerts'
     | 'parent_messages'
     | 'curriculum'
     | 'trips'
+    | 'weekly_media'
+    | 'announcements'
     | 'finance'
     | 'directory'
   >('overview');
@@ -136,6 +154,7 @@ export const AdminPortal: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState<GroupId | 'all'>('all');
   const [profileStudentId, setProfileStudentId] = useState<string | null>(null);
+  const [zoomPhotoStudent, setZoomPhotoStudent] = useState<{ name: string; url: string } | null>(null);
 
   // Official Curriculum Bag Management State
   const [selectedFamily, setSelectedFamily] = useState<GroupFamilyId>('qabas');
@@ -488,6 +507,7 @@ export const AdminPortal: React.FC = () => {
             {(
               [
                 { id: 'overview', label: 'لمحة عامة', icon: LayoutDashboard },
+                { id: 'calendar', label: 'الروزنامة الفصلية', icon: CalendarDays },
                 { id: 'master_schedule', label: 'الجدول الأسبوعي العام (٨)', icon: CalendarRange },
                 {
                   id: 'alerts',
@@ -509,8 +529,19 @@ export const AdminPortal: React.FC = () => {
                   label: `الرحلات${pendingTripsCount > 0 ? ` (${pendingTripsCount})` : ''}`,
                   icon: Compass,
                 },
+                { id: 'weekly_media', label: 'ميديا الأسبوع', icon: PlaySquare },
                 { id: 'finance', label: 'المالية', icon: Wallet },
                 { id: 'directory', label: `الطلاب والمشرفون (${students.length})`, icon: Users },
+                {
+                  id: 'announcements',
+                  label: `الإعلانات${announcements.length > 0 ? ` (${announcements.length})` : ''}`,
+                  icon: Megaphone,
+                },
+                {
+                  id: 'semesters',
+                  label: `الفصول الدراسية (${semesters.length})`,
+                  icon: Layers,
+                },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -534,6 +565,25 @@ export const AdminPortal: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Archived Semester Banner (Shown whenever browsing an archived semester) */}
+      {activeSemester.isArchived && (
+        <div className="rounded-2xl bg-amber-400/22 border border-amber-500/45 px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm font-bold text-amber-950">
+            أنت تستعرض حالياً أرشيف: <strong className="font-extrabold">{activeSemester.name}</strong> ({activeSemester.curriculumBagName})
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const latest = semesters.find((s) => !s.isArchived) ?? semesters[0];
+              if (latest) switchSemester(latest.id);
+            }}
+            className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0b5d44] text-white text-xs font-bold hover:bg-[#084c37] cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          >
+            العودة إلى الفصل النشط
+          </button>
+        </div>
+      )}
 
       {/* TAB 1 (DEFAULT): Comprehensive Executive Dashboard (لمحة عامة) */}
       {adminTab === 'overview' && (
@@ -1478,16 +1528,25 @@ export const AdminPortal: React.FC = () => {
             </div>
           </section>
 
+          {/* Excel Curriculum Bag Upload & Template Export */}
+          <CurriculumExcelUploader
+            mode="standalone"
+            currentGoals={curriculumGoals}
+            defaultBagName={activeSemester.curriculumBagName}
+            defaultFallbackFamily={selectedFamily}
+            onApplyStandalone={importCurriculumBagFromExcel}
+          />
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Admin Official Curriculum Bag per Family (5 cols) */}
             <section className="lg:col-span-5 glass-panel rounded-3xl p-6 space-y-5">
               <div className="pb-4 border-b glass-divider space-y-3">
                 <div>
                   <h2 className="font-display font-bold text-xl text-[#0b261d]">
-                    الحقائب التربوية الرسمية ({curriculumGoals.length} هدفاً)
+                    {activeSemester.curriculumBagName} ({curriculumGoals.length} هدفاً)
                   </h2>
                   <p className="text-xs sm:text-sm text-[#4a695c] mt-0.5">
-                    الأهداف المعتمدة من الخطة التربوية للفصل الأول ١٤٤٨ حسب كل فئة
+                    الأهداف المعتمدة لـ {activeSemester.name} حسب كل فئة — يمكنك الرفع بالإكسل أو الإضافة اليدوية
                   </p>
                 </div>
 
@@ -1740,8 +1799,20 @@ export const AdminPortal: React.FC = () => {
         </div>
       )}
 
+      {/* TAB 1.2: Multi-Semester Manager & Archiving (الفصول الدراسية) */}
+      {adminTab === 'semesters' && <AdminSemestersTab />}
+
+      {/* TAB 1.5: Full-Semester Editable Calendar (الروزنامة الفصلية) */}
+      {adminTab === 'calendar' && <SemesterCalendarView viewerAudience="admin" canEdit />}
+
       {/* TAB 4.5: Trips Approval & Usual Costs Configuration */}
       {adminTab === 'trips' && <AdminTripsTab />}
+
+      {/* TAB 4.8: Weekly Meeting Media (YouTube & Instagram Recaps) */}
+      {adminTab === 'weekly_media' && <WeeklyMediaManager />}
+
+      {/* TAB 4.9: Targeted Personalized Announcements (الإعلانات) */}
+      {adminTab === 'announcements' && <AdminAnnouncementsTab />}
 
       {/* TAB 5: Finance System Directly Inside Admin Portal */}
       {adminTab === 'finance' && <FinancePortal />}
@@ -1880,11 +1951,20 @@ export const AdminPortal: React.FC = () => {
                         <td className="py-3 pl-4">
                           <div className="flex items-center gap-2.5">
                             {st.photoDataUrl && (
-                              <img
-                                src={st.photoDataUrl}
-                                alt={st.name}
-                                className="w-8 h-8 rounded-lg object-cover border border-white shrink-0"
-                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setZoomPhotoStudent({ name: st.name, url: st.photoDataUrl! })
+                                }
+                                title="اضغط لتكبير صورة الطالب"
+                                className="w-8 h-8 rounded-lg overflow-hidden border border-white shrink-0 cursor-zoom-in"
+                              >
+                                <img
+                                  src={st.photoDataUrl}
+                                  alt={st.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              </button>
                             )}
                             <div>
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -2317,6 +2397,37 @@ export const AdminPortal: React.FC = () => {
         canWhatsApp={true}
         onClose={() => setProfileStudentId(null)}
       />
+
+      {zoomPhotoStudent && (
+        <div
+          className="fixed inset-0 z-[110] bg-[#061812]/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setZoomPhotoStudent(null)}
+        >
+          <div
+            className="relative max-w-md w-full bg-white/95 rounded-3xl p-4 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-display font-extrabold text-base text-[#0b261d] truncate">
+                {zoomPhotoStudent.name}
+              </p>
+              <button
+                type="button"
+                onClick={() => setZoomPhotoStudent(null)}
+                aria-label="إغلاق الصورة"
+                className="w-9 h-9 rounded-xl glass-control flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <img
+              src={zoomPhotoStudent.url}
+              alt={zoomPhotoStudent.name}
+              className="w-full max-h-[70vh] object-contain rounded-2xl bg-[#0b261d]/5"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  CalendarDays,
   CheckCircle2,
   CreditCard,
   FileSpreadsheet,
@@ -12,11 +13,12 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react';
+import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP, GROUPS } from '../data/seedData';
 import { GroupId, InvoiceStatus } from '../types/ghiras';
 
-type FinanceTab = 'invoices' | 'fees' | 'ledger';
+type FinanceTab = 'invoices' | 'fees' | 'ledger' | 'calendar';
 
 export const FinancePortal: React.FC = () => {
   const {
@@ -184,6 +186,9 @@ export const FinancePortal: React.FC = () => {
               icon: CreditCard,
             },
             { id: 'ledger', label: 'السجل المالي والمدخلات', icon: FileSpreadsheet },
+            ...(session?.role === 'finance'
+              ? [{ id: 'calendar' as const, label: 'الروزنامة الفصلية', icon: CalendarDays }]
+              : []),
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -673,6 +678,9 @@ export const FinancePortal: React.FC = () => {
           </section>
         </div>
       )}
+
+      {/* TAB 4: Full-Semester Calendar (for standalone Finance portal) */}
+      {activeTab === 'calendar' && <SemesterCalendarView viewerAudience="committees" />}
 
       {/* Fullscreen Receipt Image Modal */}
       {previewImageUrl && (

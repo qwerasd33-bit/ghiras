@@ -93,11 +93,16 @@ export interface MemorizationItem {
   progress: number;
 }
 
+export type PlanImpactRating = 'excellent' | 'good' | 'weak';
+
 export interface TraitPlanItem {
   trait: string;
   kind: 'positive' | 'negative';
   plan: string;
   completed: boolean;
+  impactRating?: PlanImpactRating;
+  isAdditional?: boolean;
+  addedAt?: string;
 }
 
 export interface PedagogicalNote {
@@ -112,6 +117,7 @@ export interface PedagogicalNote {
   traitPlans?: TraitPlanItem[];
   treatmentPlan?: string;
   treatmentCompleted?: boolean;
+  treatmentImpact?: PlanImpactRating;
 }
 
 export type FeeStatus = 'paid' | 'unpaid';
@@ -481,6 +487,7 @@ export interface GroupProgramItem {
   description?: string;
   pageAttachmentDataUrl?: string;
   pageAttachmentName?: string;
+  readingQuestions?: string[];
   requirePhotoProof: boolean;
   requireTextResponse: boolean;
   points: number;
@@ -501,6 +508,7 @@ export interface StudentProgramSubmission {
   completed: boolean;
   photoProofDataUrl?: string;
   textResponse?: string;
+  readingAnswers?: string[];
   submittedAt: string;
 }
 
@@ -600,6 +608,201 @@ export interface GroupTripPlan {
   reviewedBy?: string;
   reviewedAt?: string;
   adminNote?: string;
+}
+
+/* === Full-Semester Calendar (الروزنامة الفصلية) === */
+export type CalendarAudience =
+  | 'admin'
+  | 'supervisors'
+  | 'committees'
+  | 'parents'
+  | 'students';
+
+export type CalendarEventType =
+  | 'program'
+  | 'holiday'
+  | 'trip'
+  | 'event'
+  | 'meeting'
+  | 'ceremony'
+  | 'other';
+
+export interface SemesterCalendarConfig {
+  semesterTitle: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  programTimeLabel: string;
+  /** Saturday ISO dates explicitly marked as off/no-program even without a holiday banner */
+  disabledProgramSaturdays: string[];
+}
+
+export interface SemesterCalendarEvent {
+  id: string;
+  title: string;
+  type: CalendarEventType;
+  startDate: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD (inclusive)
+  timeLabel?: string;
+  location?: string;
+  notes?: string;
+  visibleTo: CalendarAudience[];
+  targetGroupId?: GroupId | 'all';
+  createdBy: string;
+}
+
+/* === Supervisor Program Questions (أسئلة حول البرنامج) === */
+export type ProgramQuestionKind = 'multiple_choice' | 'open_text';
+
+export interface ProgramQuestion {
+  id: string;
+  groupId: GroupId;
+  programId?: string;
+  programTitle: string;
+  weekNumber: number;
+  prompt: string;
+  kind: ProgramQuestionKind;
+  options?: string[];
+  correctOptionIndex?: number;
+  points: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ProgramQuestionAnswer {
+  questionId: string;
+  studentId: string;
+  selectedOptionIndex?: number;
+  textAnswer?: string;
+  isCorrect: boolean;
+  pointsAwarded: number;
+  answeredAt: string;
+}
+
+/* === Weekly Meeting Media Summary (يوتيوب وإنستغرام الأسبوعي لولي الأمر) === */
+export interface WeeklyMediaSummary {
+  weekNumber: number;
+  youtubeUrl?: string;
+  youtubeTitle?: string;
+  instagramUrl?: string;
+  instagramCaption?: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/* === Multi-Semester Archiving & Per-Semester Curriculum Bags (إدارة الفصول الدراسية) === */
+export interface SemesterStudentSnapshot {
+  points: number;
+  feeStatus: FeeStatus;
+  feeAmount: number;
+  feePaidDate?: string;
+  recordedSessionsAttended: number;
+  recordedSessionsTotal: number;
+  baseAttendanceRate: number;
+  recentAttendance: AttendanceStatus[];
+  todayAttendance?: AttendanceStatus;
+  weeklyTasks: WeeklyTask[];
+  homeActivityDone: boolean;
+  honored: boolean;
+  honorTitle: string;
+}
+
+export interface SemesterArchiveSnapshot {
+  id: string;
+  name: string;
+  academicYear: string;
+  startDate: string;
+  endDate: string;
+  createdAt: string;
+  isArchived: boolean;
+  curriculumBagName: string;
+  semesterWeeks: number;
+  activeWeek: number;
+  curriculumGoals: CurriculumGoal[];
+  curriculumPlans: Record<GroupId, GroupCurriculumPlan>;
+  timeSlots: TimeSlotDef[];
+  scheduleGrid: ScheduleGridMap;
+  approvedSchedules: Record<string, boolean>;
+  competitions: CommitteeCompetition[];
+  notes: PedagogicalNote[];
+  pointLogs: PointLog[];
+  messages: ParentMessage[];
+  invoices: SupervisorInvoice[];
+  financeTransactions: FinanceTransaction[];
+  purchaseRequests: PurchaseRequest[];
+  designRequests: DesignRequest[];
+  supervisorAttendance: SupervisorAttendanceMap;
+  weeklyAttendance: WeeklyAttendanceMap;
+  programEvaluations: ProgramEvaluation[];
+  parentContactedLog: Record<string, ParentContactRecord>;
+  weeklyPartnershipCards: Record<string, WeeklyPartnershipCard>;
+  completedToolkitByGroup: Record<string, boolean>;
+  groupPrograms: GroupProgram[];
+  programSubmissions: Record<string, StudentProgramSubmission>;
+  programQuestions: ProgramQuestion[];
+  programQuestionAnswers: Record<string, ProgramQuestionAnswer>;
+  weeklyMediaSummaries: Record<string, WeeklyMediaSummary>;
+  tripPlans: GroupTripPlan[];
+  calendarConfig: SemesterCalendarConfig;
+  calendarEvents: SemesterCalendarEvent[];
+  studentSnapshots: Record<string, SemesterStudentSnapshot>;
+}
+
+export interface CreateNewSemesterPayload {
+  name: string;
+  academicYear: string;
+  startDate: string;
+  endDate: string;
+  semesterWeeks: number;
+  programTimeLabel: string;
+  curriculumBagName: string;
+  curriculumMode: 'excel' | 'empty' | 'copy_current';
+  importedGoals?: CurriculumGoal[];
+  resetStudentPoints: boolean;
+  resetStudentFees: boolean;
+}
+
+/* === Daily Seerah Question (سؤال السيرة النبوية اليومي) === */
+export type SeerahDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface SeerahQuestion {
+  id: string;
+  difficulty: SeerahDifficulty;
+  prompt: string;
+  options: [string, string, string, string];
+  correctOptionIndex: number;
+  benefit: string;
+}
+
+export interface SeerahDailyAnswer {
+  dateKey: string; // YYYY-MM-DD
+  studentId: string;
+  questionId: string;
+  selectedOptionIndex: number;
+  isCorrect: boolean;
+  pointsAwarded: number;
+  answeredAt: string;
+}
+
+/* === Targeted Personalized Announcements (الإعلانات والرسائل المنبثقة) === */
+export type AnnouncementRecipientRole = 'student' | 'parent' | 'supervisor';
+
+export interface AnnouncementRecipient {
+  key: string; // e.g., student:st-1, parent:st-1, supervisor:sup-q1-1
+  role: AnnouncementRecipientRole;
+  id: string;
+  name: string;
+  groupId?: GroupId;
+}
+
+export interface AnnouncementMessage {
+  id: string;
+  title: string;
+  bodyTemplate: string; // supports {الاسم} dynamic placeholder per recipient
+  senderName: string;
+  senderRoleLabel: string;
+  createdAt: string;
+  recipients: AnnouncementRecipient[];
+  readByKeys: string[];
 }
 
 /* === Active Session Identity === */

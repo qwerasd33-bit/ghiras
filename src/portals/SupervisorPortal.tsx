@@ -6,6 +6,7 @@ import {
   BookOpen,
   Briefcase,
   CalendarClock,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -40,6 +41,7 @@ import {
 } from 'lucide-react';
 import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
 import { ScheduleSlotModal } from '../components/ScheduleSlotModal';
+import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { StudentSocialProfileModal } from '../components/StudentSocialProfileModal';
 import { SupervisorFinanceAndSupportTab } from '../components/SupervisorFinanceAndSupportTab';
 import { SupervisorProgramsTab } from '../components/SupervisorProgramsTab';
@@ -55,6 +57,7 @@ import {
 import {
   AttendanceStatus,
   CompetitionValueItem,
+  PlanImpactRating,
   PointCriterionKind,
   ProgramSlotType,
   ScheduleCellEntry,
@@ -110,12 +113,16 @@ export const SupervisorPortal: React.FC = () => {
     pointCriteria,
     awardPoints,
     addPedagogicalNote,
+    addNoteFollowUpPlan,
+    setNoteTraitImpact,
+    setNoteTreatmentImpact,
     toggleNoteTreatmentCompleted,
     toggleNoteTraitCompleted,
     replyParentMessage,
     completedToolkitByGroup,
     toggleToolkitCompleted,
     groupPrograms,
+    programQuestions,
     tripPlans,
     notify,
   } = useGhiras();
@@ -133,6 +140,7 @@ export const SupervisorPortal: React.FC = () => {
     | 'dashboard'
     | 'attendance'
     | 'schedule'
+    | 'calendar'
     | 'curriculum'
     | 'programs'
     | 'trips'
@@ -255,6 +263,10 @@ export const SupervisorPortal: React.FC = () => {
   const [showCustomNegative, setShowCustomNegative] = useState(false);
   const [traitPlanDrafts, setTraitPlanDrafts] = useState<Record<string, string>>({});
   const [noteText, setNoteText] = useState<string>('');
+  const [noteError, setNoteError] = useState<string>('');
+  const [addingPlanKey, setAddingPlanKey] = useState<string | null>(null);
+  const [extraPlanText, setExtraPlanText] = useState<string>('');
+  const [zoomPhotoStudent, setZoomPhotoStudent] = useState<{ name: string; url: string } | null>(null);
 
   // Parent message inline reply drafts
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -436,6 +448,11 @@ export const SupervisorPortal: React.FC = () => {
   const groupProgramsCount = useMemo(
     () => groupPrograms.filter((p) => p.groupId === groupId).length,
     [groupPrograms, groupId]
+  );
+
+  const groupQuestionsCount = useMemo(
+    () => programQuestions.filter((q) => q.groupId === groupId).length,
+    [programQuestions, groupId]
   );
 
   const groupAvgPoints = useMemo(() => {
@@ -639,10 +656,22 @@ export const SupervisorPortal: React.FC = () => {
       })),
     ];
 
-    if (traitPlans.length === 0 && !noteText.trim()) {
+    if (traitPlans.length === 0) {
+      setNoteError('يرجى اختيار صفة واحدة على الأقل (جيدة أو تحتاج علاجاً) وكتابة خطة التطوير أو العلاج قبل الحفظ.');
       return;
     }
 
+    const missingPlan = traitPlans.find((tp) => !tp.plan.trim());
+    if (missingPlan) {
+      setNoteError(
+        `لا يمكن حفظ الملاحظة قبل كتابة ${
+          missingPlan.kind === 'positive' ? 'خطة التطوير' : 'خطة العلاج'
+        } لصفة «${missingPlan.trait}».`
+      );
+      return;
+    }
+
+    setNoteError('');
     addPedagogicalNote({
       studentId: effectiveNoteStudentId,
       author: supervisorDisplayName,
@@ -856,7 +885,7 @@ export const SupervisorPortal: React.FC = () => {
             }`}
           >
             <Sparkles size={16} />
-            <span>برامج الطلاب ({groupProgramsCount})</span>
+            <span>برامج الطلاب والأسئلة ({groupProgramsCount + groupQuestionsCount})</span>
           </button>
 
           <button
@@ -870,6 +899,19 @@ export const SupervisorPortal: React.FC = () => {
           >
             <Compass size={16} />
             <span>إقامة رحلة{groupTripsCount > 0 ? ` (${groupTripsCount})` : ''}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('calendar')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'calendar'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <CalendarDays size={16} />
+            <span>الروزنامة</span>
           </button>
 
           <button
@@ -1509,9 +1551,14 @@ export const SupervisorPortal: React.FC = () => {
                       {student.photoDataUrl ? (
                         <button
                           type="button"
-                          onClick={() => setSocialStudentId(student.id)}
-                          className="w-9 h-9 rounded-xl overflow-hidden border border-white shadow-xs shrink-0 mt-0.5 cursor-pointer"
-                          title="عرض ملف الطالب"
+                          onClick={() =>
+                            setZoomPhotoStudent({
+                              name: student.name,
+                              url: student.photoDataUrl!,
+                            })
+                          }
+                          className="w-9 h-9 rounded-xl overflow-hidden border border-white shadow-xs shrink-0 mt-0.5 cursor-zoom-in"
+                          title="اضغط لتكبير صورة الطالب"
                         >
                           <img
                             src={student.photoDataUrl}
@@ -2141,6 +2188,11 @@ export const SupervisorPortal: React.FC = () => {
       {/* TAB 4.5: Trip Planning & Budget Sheet (إقامة رحلة) */}
       {activeTab === 'trips' && <SupervisorTripsTab groupId={groupId} />}
 
+      {/* TAB 4.6: Full-Semester Calendar (الروزنامة الفصلية) */}
+      {activeTab === 'calendar' && (
+        <SemesterCalendarView viewerAudience="supervisors" viewerGroupId={groupId} />
+      )}
+
       {/* TAB 5: Invoices (Smart Photo Scan) & Support Services Requests */}
       {activeTab === 'finance_support' && (
         <SupervisorFinanceAndSupportTab
@@ -2504,6 +2556,12 @@ export const SupervisorPortal: React.FC = () => {
                 />
               </div>
 
+              {noteError && (
+                <div className="rounded-xl bg-rose-500/12 border border-rose-500/35 px-3.5 py-2.5 text-xs font-extrabold text-rose-900">
+                  {noteError}
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="w-full min-h-[44px] rounded-2xl bg-[#0b5d44] text-white text-sm font-extrabold flex items-center justify-center gap-2 hover:bg-[#084c37] cursor-pointer shadow-sm"
@@ -2527,6 +2585,29 @@ export const SupervisorPortal: React.FC = () => {
                   {groupNotes.map((n) => {
                     const st = students.find((s) => s.id === n.studentId);
                     const hasPerTraitPlans = Boolean(n.traitPlans && n.traitPlans.length > 0);
+                    const groupedTraits = (() => {
+                      if (!n.traitPlans) return [];
+                      const map = new Map<
+                        string,
+                        {
+                          key: string;
+                          trait: string;
+                          kind: 'positive' | 'negative';
+                          plans: { tp: (typeof n.traitPlans)[number]; origIndex: number }[];
+                        }
+                      >();
+                      n.traitPlans.forEach((tp, origIndex) => {
+                        const k = `${tp.kind}:${tp.trait}`;
+                        let group = map.get(k);
+                        if (!group) {
+                          group = { key: k, trait: tp.trait, kind: tp.kind, plans: [] };
+                          map.set(k, group);
+                        }
+                        group.plans.push({ tp, origIndex });
+                      });
+                      return Array.from(map.values());
+                    })();
+
                     return (
                       <div
                         key={n.id}
@@ -2542,49 +2623,175 @@ export const SupervisorPortal: React.FC = () => {
                         </div>
 
                         {hasPerTraitPlans ? (
-                          <div className="space-y-2">
-                            {n.traitPlans!.map((tp, idx) => (
-                              <div
-                                key={`${n.id}-tp-${idx}`}
-                                className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                                  tp.kind === 'positive'
-                                    ? 'bg-emerald-600/8 border-emerald-700/20'
-                                    : 'bg-rose-600/8 border-rose-700/20'
-                                }`}
-                              >
-                                <div className="space-y-1 min-w-0">
-                                  <span
-                                    className={`inline-block px-2.5 py-0.5 rounded-lg font-extrabold ${
-                                      tp.kind === 'positive'
-                                        ? 'bg-emerald-700 text-white'
-                                        : 'bg-rose-700 text-white'
-                                    }`}
-                                  >
-                                    {tp.trait}
-                                  </span>
-                                  {tp.plan && (
-                                    <p className="text-[#0b261d] leading-relaxed">
-                                      <strong className="text-[#375549]">
-                                        {tp.kind === 'positive' ? 'طريقة التطوير: ' : 'طريقة العلاج: '}
-                                      </strong>
-                                      {tp.plan}
-                                    </p>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleNoteTraitCompleted(n.id, idx)}
-                                  className={`min-h-[34px] px-3 py-1 rounded-xl font-extrabold inline-flex items-center gap-1.5 border shrink-0 self-start sm:self-center cursor-pointer transition-colors ${
-                                    tp.completed
-                                      ? 'bg-emerald-700 text-white border-emerald-800'
-                                      : 'bg-white/90 text-[#375549] border-[#0b261d]/15 hover:bg-amber-50'
+                          <div className="space-y-2.5">
+                            {groupedTraits.map((tg) => {
+                              const addKey = `${n.id}:${tg.key}`;
+                              const isAddingLine = addingPlanKey === addKey;
+                              const isPos = tg.kind === 'positive';
+                              return (
+                                <div
+                                  key={addKey}
+                                  className={`rounded-xl border p-3 space-y-2.5 ${
+                                    isPos
+                                      ? 'bg-emerald-600/8 border-emerald-700/20'
+                                      : 'bg-rose-600/8 border-rose-700/20'
                                   }`}
                                 >
-                                  <CheckCircle2 size={14} />
-                                  <span>{tp.completed ? 'تمت ✓' : 'لم تتم بعد'}</span>
-                                </button>
-                              </div>
-                            ))}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span
+                                      className={`inline-block px-2.5 py-0.5 rounded-lg font-extrabold ${
+                                        isPos
+                                          ? 'bg-emerald-700 text-white'
+                                          : 'bg-rose-700 text-white'
+                                      }`}
+                                    >
+                                      {tg.trait}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAddingPlanKey(isAddingLine ? null : addKey);
+                                        setExtraPlanText('');
+                                      }}
+                                      className={`inline-flex items-center gap-1 text-[11px] font-bold hover:underline cursor-pointer ${
+                                        isPos ? 'text-emerald-900' : 'text-rose-900'
+                                      }`}
+                                    >
+                                      <Plus size={12} />
+                                      <span>إضافة خطة أخرى</span>
+                                    </button>
+                                  </div>
+
+                                  <div className="space-y-2">
+                                    {tg.plans.map(({ tp, origIndex }, lineIdx) => (
+                                      <div
+                                        key={`${addKey}-${origIndex}`}
+                                        className={`space-y-2 ${
+                                          lineIdx > 0 ? 'pt-2 border-t border-[#0b261d]/10' : ''
+                                        }`}
+                                      >
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                          <p className="text-[#0b261d] leading-relaxed min-w-0">
+                                            <strong className="text-[#375549]">
+                                              {isPos ? 'طريقة التطوير' : 'طريقة العلاج'}
+                                              {tg.plans.length > 1 ? ` (${lineIdx + 1})` : ''}:{' '}
+                                            </strong>
+                                            {tp.plan}
+                                          </p>
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleNoteTraitCompleted(n.id, origIndex)}
+                                            className={`min-h-[34px] px-3 py-1 rounded-xl font-extrabold inline-flex items-center gap-1.5 border shrink-0 self-start sm:self-center cursor-pointer transition-colors ${
+                                              tp.completed
+                                                ? 'bg-emerald-700 text-white border-emerald-800'
+                                                : 'bg-white/90 text-[#375549] border-[#0b261d]/15 hover:bg-amber-50'
+                                            }`}
+                                          >
+                                            <CheckCircle2 size={14} />
+                                            <span>{tp.completed ? 'تمت ✓' : 'لم تتم بعد'}</span>
+                                          </button>
+                                        </div>
+
+                                        {tp.completed && (
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-[11px] font-extrabold text-[#375549]">
+                                              تقييم أثر الخطة:
+                                            </span>
+                                            <div className="flex flex-wrap gap-1.5">
+                                              {(
+                                                [
+                                                  { id: 'excellent', label: 'ممتازة', cls: 'bg-emerald-700 text-white border-emerald-800' },
+                                                  { id: 'good', label: 'جيدة', cls: 'bg-amber-600 text-white border-amber-700' },
+                                                  { id: 'weak', label: 'ضعيفة', cls: 'bg-rose-700 text-white border-rose-800' },
+                                                ] as { id: PlanImpactRating; label: string; cls: string }[]
+                                              ).map((opt) => {
+                                                const active = tp.impactRating === opt.id;
+                                                return (
+                                                  <button
+                                                    key={opt.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                      setNoteTraitImpact(
+                                                        n.id,
+                                                        origIndex,
+                                                        active ? undefined : opt.id
+                                                      )
+                                                    }
+                                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                                      active
+                                                        ? opt.cls
+                                                        : 'bg-white/90 text-[#375549] border-[#0b261d]/15 hover:bg-white'
+                                                    }`}
+                                                  >
+                                                    {opt.label}
+                                                  </button>
+                                                );
+                                              })}
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+
+                                  {isAddingLine && (
+                                    <div className="pt-2 border-t border-[#0b261d]/10 flex items-center gap-2">
+                                      <input
+                                        type="text"
+                                        value={extraPlanText}
+                                        onChange={(e) => setExtraPlanText(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            if (!extraPlanText.trim()) return;
+                                            addNoteFollowUpPlan(n.id, {
+                                              trait: tg.trait,
+                                              kind: tg.kind,
+                                              plan: extraPlanText.trim(),
+                                            });
+                                            setAddingPlanKey(null);
+                                            setExtraPlanText('');
+                                          }
+                                        }}
+                                        placeholder={
+                                          isPos
+                                            ? `خطة تطوير إضافية لصفة «${tg.trait}»...`
+                                            : `خطة علاج إضافية لصفة «${tg.trait}»...`
+                                        }
+                                        autoFocus
+                                        className="flex-1 glass-input rounded-lg px-2.5 py-1.5 text-xs text-[#0b261d]"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={!extraPlanText.trim()}
+                                        onClick={() => {
+                                          addNoteFollowUpPlan(n.id, {
+                                            trait: tg.trait,
+                                            kind: tg.kind,
+                                            plan: extraPlanText.trim(),
+                                          });
+                                          setAddingPlanKey(null);
+                                          setExtraPlanText('');
+                                        }}
+                                        className="px-3 py-1.5 rounded-lg bg-[#0b5d44] text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer shrink-0"
+                                      >
+                                        حفظ
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setAddingPlanKey(null);
+                                          setExtraPlanText('');
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-lg bg-white text-[#375549] text-[11px] font-bold cursor-pointer shrink-0"
+                                      >
+                                        إلغاء
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         ) : (
                           <>
@@ -2611,25 +2818,113 @@ export const SupervisorPortal: React.FC = () => {
                             )}
 
                             {n.treatmentPlan && (
-                              <div className="rounded-xl bg-white/85 border border-[#0b261d]/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                <div className="min-w-0">
-                                  <span className="font-extrabold text-[#375549] block mb-0.5">
-                                    طريقة العلاج / التطوير:
-                                  </span>
-                                  <p className="text-[#0b261d] leading-relaxed">{n.treatmentPlan}</p>
+                              <div className="rounded-xl bg-white/85 border border-[#0b261d]/10 p-3 space-y-2">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                  <div className="min-w-0">
+                                    <span className="font-extrabold text-[#375549] block mb-0.5">
+                                      طريقة العلاج / التطوير:
+                                    </span>
+                                    <p className="text-[#0b261d] leading-relaxed">{n.treatmentPlan}</p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleNoteTreatmentCompleted(n.id)}
+                                    className={`min-h-[36px] px-3 py-1.5 rounded-xl font-extrabold inline-flex items-center gap-1.5 border shrink-0 self-start sm:self-center cursor-pointer transition-colors ${
+                                      n.treatmentCompleted
+                                        ? 'bg-emerald-700 text-white border-emerald-800'
+                                        : 'bg-amber-500/15 text-amber-950 border-amber-600/30 hover:bg-amber-500/25'
+                                    }`}
+                                  >
+                                    <CheckCircle2 size={14} />
+                                    <span>{n.treatmentCompleted ? 'تمت ✓' : 'لم تتم بعد'}</span>
+                                  </button>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleNoteTreatmentCompleted(n.id)}
-                                  className={`min-h-[36px] px-3 py-1.5 rounded-xl font-extrabold inline-flex items-center gap-1.5 border shrink-0 self-start sm:self-center cursor-pointer transition-colors ${
-                                    n.treatmentCompleted
-                                      ? 'bg-emerald-700 text-white border-emerald-800'
-                                      : 'bg-amber-500/15 text-amber-950 border-amber-600/30 hover:bg-amber-500/25'
-                                  }`}
-                                >
-                                  <CheckCircle2 size={14} />
-                                  <span>{n.treatmentCompleted ? 'تمت ✓' : 'لم تتم بعد'}</span>
-                                </button>
+
+                                {n.treatmentCompleted && (
+                                  <div className="pt-2 border-t border-[#0b261d]/10 flex flex-wrap items-center gap-2">
+                                    <span className="text-[11px] font-extrabold text-[#375549]">
+                                      تقييم أثر الخطة:
+                                    </span>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {(
+                                        [
+                                          { id: 'excellent', label: 'ممتازة', cls: 'bg-emerald-700 text-white border-emerald-800' },
+                                          { id: 'good', label: 'جيدة', cls: 'bg-amber-600 text-white border-amber-700' },
+                                          { id: 'weak', label: 'ضعيفة', cls: 'bg-rose-700 text-white border-rose-800' },
+                                        ] as { id: PlanImpactRating; label: string; cls: string }[]
+                                      ).map((opt) => {
+                                        const active = n.treatmentImpact === opt.id;
+                                        return (
+                                          <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() =>
+                                              setNoteTreatmentImpact(n.id, active ? undefined : opt.id)
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                              active
+                                                ? opt.cls
+                                                : 'bg-white/90 text-[#375549] border-[#0b261d]/15 hover:bg-white'
+                                            }`}
+                                          >
+                                            {opt.label}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {addingPlanKey === `${n.id}:legacy` ? (
+                                  <div className="pt-2 border-t border-[#0b261d]/10 flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={extraPlanText}
+                                      onChange={(e) => setExtraPlanText(e.target.value)}
+                                      placeholder="اكتب خطة إضافية على نفس الملاحظة..."
+                                      autoFocus
+                                      className="flex-1 glass-input rounded-lg px-2.5 py-1.5 text-xs text-[#0b261d]"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={!extraPlanText.trim()}
+                                      onClick={() => {
+                                        addNoteFollowUpPlan(n.id, {
+                                          trait: 'خطة المتابعة السابقة',
+                                          kind: 'negative',
+                                          plan: extraPlanText.trim(),
+                                        });
+                                        setAddingPlanKey(null);
+                                        setExtraPlanText('');
+                                      }}
+                                      className="px-3 py-1.5 rounded-lg bg-[#0b5d44] text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer shrink-0"
+                                    >
+                                      حفظ
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAddingPlanKey(null);
+                                        setExtraPlanText('');
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg bg-white text-[#375549] text-[11px] font-bold cursor-pointer shrink-0"
+                                    >
+                                      إلغاء
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAddingPlanKey(`${n.id}:legacy`);
+                                      setExtraPlanText('');
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 hover:underline cursor-pointer"
+                                  >
+                                    <Plus size={12} />
+                                    <span>إضافة خطة أخرى</span>
+                                  </button>
+                                )}
                               </div>
                             )}
                           </>
@@ -2637,6 +2932,18 @@ export const SupervisorPortal: React.FC = () => {
 
                         {n.content && (
                           <p className="text-sm text-[#28473b] leading-relaxed">{n.content}</p>
+                        )}
+
+                        {st && (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setSocialStudentId(st.id)}
+                              className="text-[11px] font-bold text-sky-800 hover:underline cursor-pointer"
+                            >
+                              فتح ملف الطالب ←
+                            </button>
+                          </div>
                         )}
                       </div>
                     );
@@ -3109,6 +3416,38 @@ export const SupervisorPortal: React.FC = () => {
         canWhatsApp={false}
         onClose={() => setSocialStudentId(null)}
       />
+
+      {/* Student Photo Lightbox */}
+      {zoomPhotoStudent && (
+        <div
+          className="fixed inset-0 z-[110] bg-[#061812]/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setZoomPhotoStudent(null)}
+        >
+          <div
+            className="relative max-w-md w-full bg-white/95 rounded-3xl p-4 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-display font-extrabold text-base text-[#0b261d] truncate">
+                {zoomPhotoStudent.name}
+              </p>
+              <button
+                type="button"
+                onClick={() => setZoomPhotoStudent(null)}
+                aria-label="إغلاق الصورة"
+                className="w-9 h-9 rounded-xl glass-control flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <img
+              src={zoomPhotoStudent.url}
+              alt={zoomPhotoStudent.name}
+              className="w-full max-h-[70vh] object-contain rounded-2xl bg-[#0b261d]/5"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
