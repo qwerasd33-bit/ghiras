@@ -22,6 +22,7 @@ const ROLE_LABELS: Record<RoleId, string> = {
   committee: 'لجنة الفعاليات',
   finance: 'بوابة المسؤول المالي',
   support: 'إدارة الخدمات المساندة',
+  media: 'بوابة المسؤول الإعلامي',
   admin: 'إدارة غراس — تكوين القيم',
 };
 

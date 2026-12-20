@@ -40,6 +40,7 @@ export const PORTAL_ACCESS_PINS = {
   committee: '7777',
   finance: '6666',
   support: '8888',
+  media: '3030',
 };
 
 export const ADMIN_MEMBERS = [
@@ -62,6 +63,10 @@ export const FINANCE_MEMBERS = [
 
 export const SUPPORT_MEMBERS = [
   { id: 'sup-srv-1', name: 'أ. محمد الدريبي', role: 'الخدمات المساندة والمالية' },
+];
+
+export const MEDIA_MEMBERS = [
+  { id: 'media-1', name: 'المسؤول الإعلامي', role: 'إدارة التصاميم والمقاطع الأسبوعية' },
 ];
 
 export const SUPPORT_FINANCE_PHONE = '055 777 8899';
@@ -1616,18 +1621,7 @@ export const ALL_STAFF_ROSTER: StaffDirectoryMember[] = [
 ];
 
 export function buildInitialSupervisorAttendance(): SupervisorAttendanceMap {
-  const map: SupervisorAttendanceMap = {};
-  ALL_STAFF_ROSTER.forEach((member) => {
-    map[`1:${member.id}`] = 'present';
-  });
-  GROUPS.forEach((g, gIdx) => {
-    g.supervisors.forEach((sup, sIdx) => {
-      // Week 1 populated realistically
-      map[`1:${sup.id}`] =
-        gIdx === 3 && sIdx === 1 ? 'late' : gIdx === 5 && sIdx === 1 ? 'absent' : 'present';
-    });
-  });
-  return map;
+  return {};
 }
 
 /* === Default Trip Schedule Structure (Matching Attached PDF: ورقة تخطيط رحلة المبيت) === */

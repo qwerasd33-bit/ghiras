@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   CreditCard,
   FileSpreadsheet,
+  MessageCircle,
   Plus,
   Receipt,
   Search,
@@ -17,6 +18,12 @@ import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP, GROUPS } from '../data/seedData';
 import { GroupId, InvoiceStatus } from '../types/ghiras';
+import {
+  calculateFeeDeductions,
+  SUPERVISOR_ATTENDANCE_DEDUCTION,
+} from '../utils/financeRules';
+import { buildWhatsAppUrl } from '../utils/studentAlerts';
+import { getStaffGreeting } from '../utils/staffGreeting';
 
 type FinanceTab = 'invoices' | 'fees' | 'ledger' | 'calendar';
 
@@ -26,6 +33,7 @@ export const FinancePortal: React.FC = () => {
     students,
     invoices,
     financeTransactions,
+    supervisorAttendance,
     setStudentFeeStatus,
     reviewSupervisorInvoice,
     addFinanceTransaction,
@@ -36,6 +44,8 @@ export const FinancePortal: React.FC = () => {
   // Invoice filter & image preview modal
   const [invoiceFilter, setInvoiceFilter] = useState<'all' | InvoiceStatus>('all');
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [rejectingInvoiceId, setRejectingInvoiceId] = useState<string | null>(null);
+  const [rejectInvoiceNote, setRejectInvoiceNote] = useState('');
 
   // Student fees filter
   const [feeGroupFilter, setFeeGroupFilter] = useState<'all' | GroupId>('all');
@@ -49,11 +59,25 @@ export const FinancePortal: React.FC = () => {
   const [txAmount, setTxAmount] = useState('');
   const [txGroupId, setTxGroupId] = useState<'' | GroupId>('');
 
-  // Live financial calculations
+  // Live financial calculations (15% VAT -> 20% Takween fee on remainder -> 250 SAR per present supervisor)
   const financialTotals = useMemo(() => {
     const paidStudents = students.filter((s) => s.feeStatus === 'paid');
     const unpaidStudents = students.filter((s) => s.feeStatus === 'unpaid');
     const feesIncome = paidStudents.reduce((sum, s) => sum + s.feeAmount, 0);
+    const feeBreakdown = calculateFeeDeductions(feesIncome);
+
+    const supervisorIdSet = new Set(
+      GROUPS.flatMap((g) => g.supervisors.map((sup) => sup.id))
+    );
+    const supervisorPresentCount = Object.entries(supervisorAttendance).filter(([key, st]) => {
+      if (st !== 'present') return false;
+      const sepIdx = key.indexOf(':');
+      const supId = sepIdx >= 0 ? key.slice(sepIdx + 1) : '';
+      return supervisorIdSet.has(supId);
+    }).length;
+    const supervisorAllowanceTotal =
+      supervisorPresentCount * SUPERVISOR_ATTENDANCE_DEDUCTION;
+
     const otherIncome = financeTransactions
       .filter((t) => t.kind === 'income')
       .reduce((sum, t) => sum + t.amount, 0);
@@ -67,14 +91,18 @@ export const FinancePortal: React.FC = () => {
       .filter((t) => t.kind === 'expense')
       .reduce((sum, t) => sum + t.amount, 0);
 
-    const totalIncome = feesIncome + otherIncome;
-    const totalExpenses = approvedInvoicesTotal + otherExpenses;
+    const totalIncome = feeBreakdown.netFees + otherIncome;
+    const totalExpenses =
+      approvedInvoicesTotal + otherExpenses + supervisorAllowanceTotal;
     const netBalance = totalIncome - totalExpenses;
 
     return {
       paidCount: paidStudents.length,
       unpaidCount: unpaidStudents.length,
       feesIncome,
+      feeBreakdown,
+      supervisorPresentCount,
+      supervisorAllowanceTotal,
       otherIncome,
       totalIncome,
       approvedInvoicesTotal,
@@ -83,7 +111,7 @@ export const FinancePortal: React.FC = () => {
       totalExpenses,
       netBalance,
     };
-  }, [students, invoices, financeTransactions]);
+  }, [students, invoices, financeTransactions, supervisorAttendance]);
 
   const filteredInvoices = useMemo(() => {
     if (invoiceFilter === 'all') return invoices;
@@ -128,7 +156,7 @@ export const FinancePortal: React.FC = () => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div>
             <p className="text-xs font-bold text-emerald-100/90">
-              النظام المالي الموحّد · {session?.displayName}
+              {getStaffGreeting(session?.displayName)} · النظام المالي الموحّد
             </p>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl mt-1">
               الإدارة المالية والمصروفات
@@ -167,6 +195,64 @@ export const FinancePortal: React.FC = () => {
                 <span className="text-sm font-bold text-emerald-200">/{students.length}</span>
               </span>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Mandatory Deductions Breakdown Strip (VAT 15% -> Takween 20% -> Supervisor Attendance 250 SAR) */}
+      <section className="glass-panel rounded-[26px] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display font-extrabold text-sm sm:text-base text-[#0b261d]">
+            تفصيل استقطاعات الميزانية التلقائية
+          </h2>
+          <span className="text-[11px] font-bold text-emerald-900 bg-emerald-600/10 border border-emerald-700/20 px-2.5 py-1 rounded-lg">
+            تكلفة رحلات المبيت مستقلة ولا تدخل في ميزانية غراس
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div className="rounded-2xl bg-white/75 border border-white/90 p-3">
+            <span className="text-[11px] text-[#4a695c] font-bold block">إجمالي رسوم الطلاب</span>
+            <strong className="font-display text-base text-[#0b261d] tabular-nums block mt-0.5">
+              {financialTotals.feeBreakdown.grossFees.toLocaleString('ar-SA')} ر.س
+            </strong>
+          </div>
+
+          <div className="rounded-2xl bg-rose-500/8 border border-rose-500/20 p-3">
+            <span className="text-[11px] text-rose-900 font-bold block">ضريبة القيمة المضافة (١٥٪)</span>
+            <strong className="font-display text-base text-rose-800 tabular-nums block mt-0.5">
+              -{financialTotals.feeBreakdown.vatDeduction.toLocaleString('ar-SA')} ر.س
+            </strong>
+          </div>
+
+          <div className="rounded-2xl bg-white/75 border border-white/90 p-3">
+            <span className="text-[11px] text-[#4a695c] font-bold block">المتبقي بعد الضريبة</span>
+            <strong className="font-display text-base text-[#0b261d] tabular-nums block mt-0.5">
+              {financialTotals.feeBreakdown.afterVat.toLocaleString('ar-SA')} ر.س
+            </strong>
+          </div>
+
+          <div className="rounded-2xl bg-rose-500/8 border border-rose-500/20 p-3">
+            <span className="text-[11px] text-rose-900 font-bold block">رسوم شركة تكوين (٢٠٪ من الباقي)</span>
+            <strong className="font-display text-base text-rose-800 tabular-nums block mt-0.5">
+              -{financialTotals.feeBreakdown.takweenDeduction.toLocaleString('ar-SA')} ر.س
+            </strong>
+          </div>
+
+          <div className="rounded-2xl bg-emerald-600/12 border border-emerald-700/25 p-3">
+            <span className="text-[11px] text-emerald-950 font-bold block">صافي الرسوم لميزانية غراس</span>
+            <strong className="font-display text-base text-emerald-900 tabular-nums block mt-0.5">
+              {financialTotals.feeBreakdown.netFees.toLocaleString('ar-SA')} ر.س
+            </strong>
+          </div>
+
+          <div className="rounded-2xl bg-amber-500/12 border border-amber-600/25 p-3">
+            <span className="text-[11px] text-amber-950 font-bold block">
+              خصم حضور المشرفين ({financialTotals.supervisorPresentCount} × ٢٥٠)
+            </span>
+            <strong className="font-display text-base text-amber-900 tabular-nums block mt-0.5">
+              -{financialTotals.supervisorAllowanceTotal.toLocaleString('ar-SA')} ر.س
+            </strong>
           </div>
         </div>
       </section>
@@ -319,40 +405,109 @@ export const FinancePortal: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="pt-3 border-t glass-divider flex items-center justify-between gap-3">
-                    {inv.status === 'pending' ? (
-                      <>
-                        <span className="text-xs font-bold text-amber-800">بانتظار الاعتماد المالي</span>
-                        <div className="flex items-center gap-2">
+                  <div className="pt-3 border-t glass-divider space-y-2.5">
+                    {inv.status === 'rejected' && inv.reviewNote && (
+                      <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-xs text-rose-900">
+                        <strong className="block text-[11px]">ملاحظات رد الفاتورة:</strong>
+                        <span>{inv.reviewNote}</span>
+                      </div>
+                    )}
+
+                    {rejectingInvoiceId === inv.id && (
+                      <div className="rounded-xl bg-rose-500/8 border border-rose-500/25 p-3 space-y-2">
+                        <label className="text-[11px] font-extrabold text-rose-900 block">
+                          سبب / ملاحظات رد الفاتورة:
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={rejectInvoiceNote}
+                          onChange={(e) => setRejectInvoiceNote(e.target.value)}
+                          placeholder="مثال: الصورة غير واضحة أو الفاتورة غير ضريبية..."
+                          className="w-full glass-input rounded-xl px-3 py-2 text-xs text-[#0b261d] resize-none"
+                        />
+                        <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
-                            onClick={() => reviewSupervisorInvoice(inv.id, 'rejected')}
-                            className="px-3 py-2 rounded-xl bg-rose-500/12 text-rose-800 text-xs font-bold inline-flex items-center gap-1 hover:bg-rose-500/20 cursor-pointer"
+                            onClick={() => {
+                              setRejectingInvoiceId(null);
+                              setRejectInvoiceNote('');
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-white/80 text-[#375549] text-xs font-bold cursor-pointer"
                           >
-                            <XCircle size={14} />
-                            رفض
+                            إلغاء
                           </button>
                           <button
                             type="button"
-                            onClick={() => reviewSupervisorInvoice(inv.id, 'approved')}
-                            className="px-3.5 py-2 rounded-xl bg-[#0b5d44] text-white text-xs font-bold inline-flex items-center gap-1 hover:bg-[#084c37] cursor-pointer"
+                            onClick={() => {
+                              reviewSupervisorInvoice(
+                                inv.id,
+                                'rejected',
+                                rejectInvoiceNote.trim() || 'نرجو مراجعة بيانات الفاتورة مع المسؤول المالي.'
+                              );
+                              setRejectingInvoiceId(null);
+                              setRejectInvoiceNote('');
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-bold hover:bg-rose-800 cursor-pointer"
                           >
-                            <CheckCircle2 size={14} />
-                            اعتماد وصرف
+                            تأكيد الرد
                           </button>
                         </div>
-                      </>
-                    ) : inv.status === 'approved' ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                        <CheckCircle2 size={15} />
-                        معتمدة ومدرجة في المصروفات ({inv.reviewedBy})
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800">
-                        <XCircle size={15} />
-                        مرفوضة ({inv.reviewedBy})
-                      </span>
+                      </div>
                     )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {inv.status === 'pending' ? (
+                        <>
+                          {group.supervisors[0]?.phone ? (
+                            <a
+                              href={buildWhatsAppUrl(
+                                group.supervisors[0].phone,
+                                `السلام عليكم ${inv.submittedBy}، بخصوص فاتورة "${inv.vendor}" بمبلغ ${inv.amount} ر.س لمجموعة ${group.name}.`
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
+                            >
+                              <MessageCircle size={14} />
+                              <span>تواصل واتس</span>
+                            </a>
+                          ) : (
+                            <span className="text-xs font-bold text-amber-800">بانتظار الاعتماد المالي</span>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectingInvoiceId(inv.id);
+                                setRejectInvoiceNote(inv.reviewNote ?? '');
+                              }}
+                              className="px-3 py-2 rounded-xl bg-rose-500/12 text-rose-800 text-xs font-bold inline-flex items-center gap-1 hover:bg-rose-500/20 cursor-pointer"
+                            >
+                              <XCircle size={14} />
+                              رد بملاحظة
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => reviewSupervisorInvoice(inv.id, 'approved')}
+                              className="px-3.5 py-2 rounded-xl bg-[#0b5d44] text-white text-xs font-bold inline-flex items-center gap-1 hover:bg-[#084c37] cursor-pointer"
+                            >
+                              <CheckCircle2 size={14} />
+                              اعتماد وصرف
+                            </button>
+                          </div>
+                        </>
+                      ) : inv.status === 'approved' ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                          <CheckCircle2 size={15} />
+                          معتمدة ومدرجة في المصروفات ({inv.reviewedBy})
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800">
+                          <XCircle size={15} />
+                          مرفوضة ({inv.reviewedBy})
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </article>
               );

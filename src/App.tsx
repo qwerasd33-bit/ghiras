@@ -5,6 +5,7 @@ import { GhirasProvider, useGhiras } from './context/GhirasContext';
 import { AdminPortal } from './portals/AdminPortal';
 import { CommitteePortal } from './portals/CommitteePortal';
 import { FinancePortal } from './portals/FinancePortal';
+import { MediaPortal } from './portals/MediaPortal';
 import { ParentPortal } from './portals/ParentPortal';
 import { StudentPortal } from './portals/StudentPortal';
 import { SupervisorPortal } from './portals/SupervisorPortal';
@@ -25,6 +26,7 @@ const PortalRouter: React.FC = () => {
       {session.role === 'committee' && <CommitteePortal />}
       {session.role === 'finance' && <FinancePortal />}
       {session.role === 'support' && <SupportServicesPortal />}
+      {session.role === 'media' && <MediaPortal />}
       {session.role === 'admin' && <AdminPortal />}
     </AppShell>
   );

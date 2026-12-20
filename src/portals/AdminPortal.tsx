@@ -51,6 +51,7 @@ import { StudentSocialProfileModal } from '../components/StudentSocialProfileMod
 import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
 import { WhatsAppButton } from '../components/WhatsAppButton';
 import { useGhiras } from '../context/GhirasContext';
+import { getStaffGreeting } from '../utils/staffGreeting';
 import { FAMILY_LABELS, GROUP_TO_FAMILY } from '../data/officialCurriculum';
 import {
   ADMIN_MEMBERS,
@@ -63,6 +64,10 @@ import {
   PORTAL_ACCESS_PINS,
 } from '../data/seedData';
 import { FinancePortal } from './FinancePortal';
+import {
+  calculateFeeDeductions,
+  SUPERVISOR_ATTENDANCE_DEDUCTION,
+} from '../utils/financeRules';
 import { GroupFamilyId, GroupId, Student } from '../types/ghiras';
 import { evaluateStudentAttendanceAlerts } from '../utils/studentAlerts';
 
@@ -105,6 +110,7 @@ export const AdminPortal: React.FC = () => {
     addStudent,
     getStudentEffectiveAttendance,
     getStudentWeekAttendance,
+    supervisorAttendance,
     getSupervisorAttendance,
     setSupervisorAttendance,
     programEvaluations,
@@ -208,12 +214,34 @@ export const AdminPortal: React.FC = () => {
       if (st === 'present' || st === 'late') presentSupervisors += 1;
     });
 
-    const totalIncome = financeTransactions
+    const paidFeesGross = students
+      .filter((s) => s.feeStatus === 'paid')
+      .reduce((sum, s) => sum + s.feeAmount, 0);
+    const feeBreakdown = calculateFeeDeductions(paidFeesGross);
+
+    const supervisorIdSet = new Set(
+      GROUPS.flatMap((g) => g.supervisors.map((sup) => sup.id))
+    );
+    const supervisorPresentRecords = Object.entries(supervisorAttendance).filter(([key, st]) => {
+      if (st !== 'present') return false;
+      const sepIdx = key.indexOf(':');
+      const supId = sepIdx >= 0 ? key.slice(sepIdx + 1) : '';
+      return supervisorIdSet.has(supId);
+    }).length;
+    const supervisorDeduction = supervisorPresentRecords * SUPERVISOR_ATTENDANCE_DEDUCTION;
+
+    const approvedInvoicesTotal = invoices
+      .filter((inv) => inv.status === 'approved')
+      .reduce((sum, inv) => sum + inv.amount, 0);
+    const otherIncome = financeTransactions
       .filter((t) => t.kind === 'income')
       .reduce((acc, t) => acc + t.amount, 0);
-    const totalExpense = financeTransactions
+    const otherExpense = financeTransactions
       .filter((t) => t.kind === 'expense')
       .reduce((acc, t) => acc + t.amount, 0);
+
+    const totalIncome = feeBreakdown.netFees + otherIncome;
+    const totalExpense = approvedInvoicesTotal + otherExpense + supervisorDeduction;
     const netBalance = totalIncome - totalExpense;
 
     const pendingPlans = GROUPS.filter((g) => curriculumPlans[g.id]?.status === 'pending').length;
@@ -261,6 +289,7 @@ export const AdminPortal: React.FC = () => {
     students,
     activeWeek,
     financeTransactions,
+    supervisorAttendance,
     curriculumPlans,
     programEvaluations,
     invoices,
@@ -497,7 +526,7 @@ export const AdminPortal: React.FC = () => {
           </div>
           <div>
             <p className="text-xs font-bold text-emerald-800">
-              لوحة الإدارة · {session?.displayName || 'الإدارة العامة'} · برامج شركة تكوين القيم
+              {getStaffGreeting(session?.displayName || 'الإدارة العامة')} · لوحة الإدارة · برامج شركة تكوين القيم
             </p>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0b261d]">
               مركز قيادة مشروع غراس
@@ -2091,7 +2120,13 @@ export const AdminPortal: React.FC = () => {
                               <button
                                 key={opt.id}
                                 type="button"
-                                onClick={() => setSupervisorAttendance(activeWeek, m.id, opt.id)}
+                                onClick={() =>
+                                  setSupervisorAttendance(
+                                    activeWeek,
+                                    m.id,
+                                    att === opt.id ? null : opt.id
+                                  )
+                                }
                                 className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer ${
                                   att === opt.id
                                     ? opt.tone
@@ -2135,7 +2170,13 @@ export const AdminPortal: React.FC = () => {
                               <button
                                 key={opt.id}
                                 type="button"
-                                onClick={() => setSupervisorAttendance(activeWeek, m.id, opt.id)}
+                                onClick={() =>
+                                  setSupervisorAttendance(
+                                    activeWeek,
+                                    m.id,
+                                    att === opt.id ? null : opt.id
+                                  )
+                                }
                                 className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer ${
                                   att === opt.id
                                     ? opt.tone
@@ -2177,7 +2218,13 @@ export const AdminPortal: React.FC = () => {
                               <button
                                 key={opt.id}
                                 type="button"
-                                onClick={() => setSupervisorAttendance(activeWeek, m.id, opt.id)}
+                                onClick={() =>
+                                  setSupervisorAttendance(
+                                    activeWeek,
+                                    m.id,
+                                    att === opt.id ? null : opt.id
+                                  )
+                                }
                                 className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer ${
                                   att === opt.id
                                     ? opt.tone
@@ -2241,7 +2288,13 @@ export const AdminPortal: React.FC = () => {
                                 <button
                                   key={opt.id}
                                   type="button"
-                                  onClick={() => setSupervisorAttendance(activeWeek, sup.id, opt.id)}
+                                  onClick={() =>
+                                    setSupervisorAttendance(
+                                      activeWeek,
+                                      sup.id,
+                                      att === opt.id ? null : opt.id
+                                    )
+                                  }
                                   className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
                                     att === opt.id
                                       ? opt.tone

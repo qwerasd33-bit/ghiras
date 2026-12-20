@@ -13,6 +13,7 @@ import {
 import { useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP } from '../data/seedData';
 import { TripCostCategory, TripStatus } from '../types/ghiras';
+import { calculateTripFeeForCount } from '../utils/financeRules';
 import { TRIP_SLOT_META, TRIP_STATUS_META } from './SupervisorTripsTab';
 
 const COST_CATEGORIES: TripCostCategory[] = [
@@ -395,11 +396,17 @@ export const AdminTripsTab: React.FC = () => {
                                 الإجمالي: {totalBudget.toLocaleString('ar-SA')} ر.س
                               </span>
                               <span className="text-emerald-800">
-                                مساهمة الطالب: {trip.studentContribution} ر.س (إجمالي{' '}
-                                {totalContributions.toLocaleString('ar-SA')} ر.س)
+                                رسوم الطالب ({Math.max(15, count)} طلاب):{' '}
+                                {calculateTripFeeForCount(totalBudget, Math.max(15, count)).feePerStudent.toLocaleString('ar-SA')}{' '}
+                                ر.س
                               </span>
                               <span className="text-amber-800">
-                                الصافي على الصندوق: {netOnFund.toLocaleString('ar-SA')} ر.س
+                                عند ١٥ طالباً:{' '}
+                                {calculateTripFeeForCount(totalBudget, 15).feePerStudent.toLocaleString('ar-SA')}{' '}
+                                ر.س
+                              </span>
+                              <span className="text-sky-900 bg-sky-500/12 border border-sky-600/20 px-2 py-0.5 rounded-lg">
+                                مستقلة خارج ميزانية غراس
                               </span>
                             </div>
                           </div>

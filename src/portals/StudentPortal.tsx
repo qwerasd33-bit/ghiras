@@ -9,6 +9,7 @@ import {
   FileText,
   Flame,
   HelpCircle,
+  PlaySquare,
   RotateCcw,
   Sparkles,
   Sprout,
@@ -23,11 +24,15 @@ import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { getStudentRank, useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP } from '../data/seedData';
 import { GroupProgramType } from '../types/ghiras';
+import {
+  getSafeYouTubeEmbedUrl,
+  getSafeYouTubeExternalUrl,
+} from '../utils/mediaEmbeds';
 
 const PROGRAM_TYPE_LABELS: Record<GroupProgramType, string> = {
   reading: 'برنامج قراءة',
   photo_tasks: 'مهام بصور إثبات',
-  habits: 'بناء عادات',
+  habits: 'فيديو يوتيوب وأسئلة',
   research: 'بحث ومعرفة',
   custom_tasks: 'برنامج تفاعلي',
 };
@@ -81,6 +86,7 @@ export const StudentPortal: React.FC = () => {
     getStudentEffectiveAttendance,
     getStudentAttendanceStreak,
     groupPrograms,
+    subGroups,
     programSubmissions,
     submitProgramItem,
     unsubmitProgramItem,
@@ -138,10 +144,32 @@ export const StudentPortal: React.FC = () => {
 
   const completedTasksCount = student.weeklyTasks.filter((t) => t.completed).length;
 
-  // Interactive supervisor-created programs strictly for student's group
+  // Interactive supervisor-created programs targeted to this student or their internal sub-group
+  const mySubGroupIds = useMemo(
+    () =>
+      new Set(
+        subGroups
+          .filter((sg) => sg.groupId === student.groupId && sg.studentIds.includes(student.id))
+          .map((sg) => sg.id)
+      ),
+    [subGroups, student.groupId, student.id]
+  );
+
   const myGroupPrograms = useMemo(
-    () => groupPrograms.filter((p) => p.groupId === student.groupId),
-    [groupPrograms, student.groupId]
+    () =>
+      groupPrograms.filter((p) => {
+        if (p.groupId !== student.groupId) return false;
+        const mode = p.targetMode ?? 'all';
+        if (mode === 'all') return true;
+        if (mode === 'students') {
+          return (p.targetStudentIds ?? []).includes(student.id);
+        }
+        if (mode === 'subgroups') {
+          return (p.targetSubGroupIds ?? []).some((id) => mySubGroupIds.has(id));
+        }
+        return true;
+      }),
+    [groupPrograms, student.groupId, student.id, mySubGroupIds]
   );
 
   // Program questions strictly for student's group
@@ -676,7 +704,7 @@ export const StudentPortal: React.FC = () => {
                   <span>برامج وتحديات مجموعة {group.name}</span>
                 </h3>
                 <p className="text-sm text-[#466357] mt-0.5">
-                  برامج تفاعلية يضيفها مشرف مجموعتك (قراءة، مهام بصور إثبات، عادات وبحث)
+                  برامج تفاعلية يضيفها مشرف مجموعتك (قراءة، مهام بصور إثبات، مقاطع فيديو يوتيوب وأسئلة وبحث)
                 </p>
               </div>
               <span className="text-xs font-bold text-emerald-800 tabular-nums">
@@ -803,6 +831,39 @@ export const StudentPortal: React.FC = () => {
                                 )}
                               </div>
 
+                              {/* Embedded YouTube Video for Video-Quiz Tasks */}
+                              {(() => {
+                                const ytEmbed = getSafeYouTubeEmbedUrl(item.youtubeUrl);
+                                const ytExternal = getSafeYouTubeExternalUrl(item.youtubeUrl);
+                                if (!ytEmbed && !ytExternal) return null;
+                                return (
+                                  <div className="rounded-2xl bg-rose-500/6 border border-rose-500/20 p-3 space-y-2">
+                                    {ytEmbed && (
+                                      <div className="aspect-video w-full max-w-xl rounded-xl overflow-hidden bg-black/5 border border-rose-500/20">
+                                        <iframe
+                                          src={ytEmbed}
+                                          title={item.title}
+                                          className="w-full h-full"
+                                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                          allowFullScreen
+                                        />
+                                      </div>
+                                    )}
+                                    {ytExternal && (
+                                      <a
+                                        href={ytExternal}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-800 hover:underline"
+                                      >
+                                        <PlaySquare size={14} />
+                                        <span>مشاهدة المقطع في يوتيوب</span>
+                                      </a>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+
                               {existingSub ? (
                                 <div className="pt-2 border-t border-emerald-700/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                   <div className="flex items-center gap-3 min-w-0">
@@ -898,7 +959,9 @@ export const StudentPortal: React.FC = () => {
                                   {readingQs.length > 0 && (
                                     <div className="rounded-xl bg-emerald-600/6 border border-emerald-700/18 p-3 space-y-2.5">
                                       <span className="text-xs font-extrabold text-emerald-900 block">
-                                        أسئلة ورد القراءة (أجب عنها لإتمام الخطوة):
+                                        {program.type === 'habits' || item.youtubeUrl
+                                          ? 'أسئلة على مقطع الفيديو (أجب عنها لإتمام المهمة):'
+                                          : 'أسئلة ورد القراءة (أجب عنها لإتمام الخطوة):'}
                                       </span>
                                       {readingQs.map((qText, qi) => (
                                         <div key={qi} className="space-y-1">

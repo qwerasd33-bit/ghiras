@@ -55,7 +55,9 @@ import {
   GroupId,
   GroupProgram,
   GroupProgramItem,
+  GroupSubTeam,
   GroupTripPlan,
+  SubGroupPointLog,
   InvoiceStatus,
   MeetingMinutes,
   MeetingOwnerId,
@@ -97,7 +99,9 @@ import {
   WeeklyAttendanceMap,
   WeeklyMediaSummary,
   WeeklyPartnershipCard,
+  WeeklyUniformMap,
 } from '../types/ghiras';
+import { STUDENT_UNIFORM_POINTS } from '../utils/financeRules';
 import {
   getDailySeerahQuestion,
   getLocalDateKey,
@@ -135,6 +139,7 @@ interface PersistedState {
   designRequests: DesignRequest[];
   supervisorAttendance: SupervisorAttendanceMap;
   weeklyAttendance: WeeklyAttendanceMap;
+  weeklyUniform: WeeklyUniformMap;
   programEvaluations: ProgramEvaluation[];
   parentContactedLog: Record<string, ParentContactRecord>;
   weeklyPartnershipCards: Record<string, WeeklyPartnershipCard>;
@@ -159,6 +164,8 @@ interface PersistedState {
   recurringMeetings: Record<string, RecurringMeetingRule>;
   dailyChallengeCompleted: Record<string, string>;
   parentFamilyActivityDone: Record<string, boolean>;
+  subGroups: GroupSubTeam[];
+  subGroupPointLogs: SubGroupPointLog[];
 }
 
 interface AwardPointsPayload {
@@ -172,6 +179,8 @@ interface AwardPointsPayload {
 
 interface AddNotePayload {
   studentId: string;
+  targetScope?: 'student' | 'group';
+  groupId?: GroupId;
   author: string;
   category?: 'إشادة' | 'متابعة' | 'توجيه تربوي';
   content: string;
@@ -281,6 +290,7 @@ interface GhirasContextValue {
     decision: InvoiceStatus,
     reviewNote?: string
   ) => void;
+  deleteSupervisorInvoice: (invoiceId: string) => void;
   addFinanceTransaction: (payload: Omit<FinanceTransaction, 'id'>) => void;
 
   // Support Services Department & Supervisor Attendance
@@ -290,8 +300,10 @@ interface GhirasContextValue {
     id: string,
     status: PurchaseStatus,
     actualCost?: number,
-    logToFinance?: boolean
+    logToFinance?: boolean,
+    reviewNote?: string
   ) => void;
+  deletePurchaseRequest: (id: string) => void;
   designRequests: DesignRequest[];
   addDesignRequest: (payload: Omit<DesignRequest, 'id' | 'status' | 'createdAt'>) => void;
   updateDesignStatus: (id: string, status: DesignStatus) => void;
@@ -299,9 +311,10 @@ interface GhirasContextValue {
   setSupervisorAttendance: (
     weekNumber: number,
     supervisorId: string,
-    status: AttendanceStatus
+    status: AttendanceStatus | null
   ) => void;
-  getSupervisorAttendance: (weekNumber: number, supervisorId: string) => AttendanceStatus;
+  clearSupervisorWeekAttendance: (weekNumber: number) => void;
+  getSupervisorAttendance: (weekNumber: number, supervisorId: string) => AttendanceStatus | undefined;
 
   // Student, Parent, Supervisor, Admin actions
   toggleTaskCompletion: (studentId: string, taskId: string) => void;
@@ -319,6 +332,9 @@ interface GhirasContextValue {
     status: AttendanceStatus | null,
     options?: { silent?: boolean }
   ) => void;
+  weeklyUniform: WeeklyUniformMap;
+  getStudentWeekUniform: (weekNumber: number, studentId: string) => boolean;
+  setStudentWeekUniform: (weekNumber: number, studentId: string, worn: boolean) => void;
   setAttendance: (studentId: string, status: AttendanceStatus) => void;
   updateStudentSocialProfile: (studentId: string, patch: Partial<StudentSocialProfile>) => void;
   updateStudentPin: (studentId: string, newPin: string) => boolean;
@@ -376,6 +392,21 @@ interface GhirasContextValue {
     payload: { photoProofDataUrl?: string; textResponse?: string; readingAnswers?: string[] }
   ) => void;
   unsubmitProgramItem: (studentId: string, programId: string, itemId: string) => void;
+
+  // Internal Sub-Groups inside each Group (التقسيم الداخلي للمجموعات والتنافس المباشر)
+  subGroups: GroupSubTeam[];
+  subGroupPointLogs: SubGroupPointLog[];
+  createSubGroup: (groupId: GroupId, name: string, accentHex?: string) => void;
+  updateSubGroup: (subGroupId: string, patch: { name?: string; accentHex?: string }) => void;
+  deleteSubGroup: (subGroupId: string) => void;
+  assignStudentToSubGroup: (groupId: GroupId, studentId: string, subGroupId: string | null) => void;
+  awardSubGroupPoints: (
+    subGroupId: string,
+    amount: number,
+    reason: string,
+    awardedBy?: string,
+    distributeToStudents?: boolean
+  ) => void;
 
   // Weekly Schedule Approval (الجدول الأسبوعي المعتمد لولي الأمر)
   approvedSchedules: Record<string, boolean>;
@@ -662,6 +693,7 @@ function getDefaultPersistedState(): PersistedState {
     designRequests: INITIAL_DESIGN_REQUESTS,
     supervisorAttendance: initialSupAtt,
     weeklyAttendance: {},
+    weeklyUniform: {},
     programEvaluations: [],
     parentContactedLog: {},
     weeklyPartnershipCards: {},
@@ -686,6 +718,8 @@ function getDefaultPersistedState(): PersistedState {
     recurringMeetings: {},
     dailyChallengeCompleted: {},
     parentFamilyActivityDone: {},
+    subGroups: [],
+    subGroupPointLogs: [],
   };
 }
 
@@ -748,6 +782,10 @@ function loadInitialState(): PersistedState {
             : defaults.designRequests,
           supervisorAttendance: parsed.supervisorAttendance ?? defaults.supervisorAttendance,
           weeklyAttendance: parsed.weeklyAttendance ?? defaults.weeklyAttendance,
+          weeklyUniform:
+            parsed.weeklyUniform && typeof parsed.weeklyUniform === 'object'
+              ? parsed.weeklyUniform
+              : {},
           programEvaluations: Array.isArray(parsed.programEvaluations)
             ? parsed.programEvaluations
             : defaults.programEvaluations,
@@ -839,6 +877,10 @@ function loadInitialState(): PersistedState {
             typeof parsed.parentFamilyActivityDone === 'object'
               ? parsed.parentFamilyActivityDone
               : defaults.parentFamilyActivityDone,
+          subGroups: Array.isArray(parsed.subGroups) ? parsed.subGroups : [],
+          subGroupPointLogs: Array.isArray(parsed.subGroupPointLogs)
+            ? parsed.subGroupPointLogs
+            : [],
         };
       }
     }
@@ -919,6 +961,9 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [weeklyAttendance, setWeeklyAttendanceState] = useState<WeeklyAttendanceMap>(
     initial.weeklyAttendance
   );
+  const [weeklyUniform, setWeeklyUniformState] = useState<WeeklyUniformMap>(
+    initial.weeklyUniform ?? {}
+  );
   const [programEvaluations, setProgramEvaluations] = useState<ProgramEvaluation[]>(
     initial.programEvaluations
   );
@@ -981,6 +1026,10 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [parentFamilyActivityDone, setParentFamilyActivityDone] = useState<
     Record<string, boolean>
   >(initial.parentFamilyActivityDone);
+  const [subGroups, setSubGroups] = useState<GroupSubTeam[]>(initial.subGroups ?? []);
+  const [subGroupPointLogs, setSubGroupPointLogs] = useState<SubGroupPointLog[]>(
+    initial.subGroupPointLogs ?? []
+  );
 
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
@@ -1011,6 +1060,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         designRequests,
         supervisorAttendance,
         weeklyAttendance,
+        weeklyUniform,
         programEvaluations,
         parentContactedLog,
         weeklyPartnershipCards,
@@ -1042,6 +1092,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         recurringMeetings,
         dailyChallengeCompleted,
         parentFamilyActivityDone,
+        subGroups,
+        subGroupPointLogs,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -1067,6 +1119,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     designRequests,
     supervisorAttendance,
     weeklyAttendance,
+    weeklyUniform,
     programEvaluations,
     parentContactedLog,
     weeklyPartnershipCards,
@@ -1091,6 +1144,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     recurringMeetings,
     dailyChallengeCompleted,
     parentFamilyActivityDone,
+    subGroups,
+    subGroupPointLogs,
   ]);
 
   const dismissToast = (id: string) => {
@@ -1544,6 +1599,17 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
+  const deleteSupervisorInvoice = (invoiceId: string) => {
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target) return;
+    if (target.status !== 'pending') {
+      notify('لا يمكن التراجع عن فاتورة تمت مراجعتها مسبقاً.', 'amber');
+      return;
+    }
+    setInvoices((prev) => prev.filter((inv) => inv.id !== invoiceId));
+    notify(`تم التراجع عن الفاتورة "${target.vendor}" وحذفها.`, 'amber');
+  };
+
   const addFinanceTransaction = (payload: Omit<FinanceTransaction, 'id'>) => {
     const tx: FinanceTransaction = {
       ...payload,
@@ -1576,7 +1642,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     id: string,
     status: PurchaseStatus,
     actualCost?: number,
-    logToFinance?: boolean
+    logToFinance?: boolean,
+    reviewNote?: string
   ) => {
     const target = purchaseRequests.find((r) => r.id === id);
     if (!target) return;
@@ -1587,6 +1654,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : target.actualCost ?? target.estimatedCost;
 
     const shouldRecordFinance = Boolean(logToFinance && !target.loggedToFinance && finalCost > 0);
+    const trimmedNote = reviewNote !== undefined ? reviewNote.trim() : undefined;
+    const reviewer = session?.displayName || 'مسؤول المشتريات';
 
     setPurchaseRequests((prev) =>
       prev.map((r) =>
@@ -1596,6 +1665,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               status,
               actualCost: finalCost,
               loggedToFinance: r.loggedToFinance || shouldRecordFinance,
+              reviewNote: trimmedNote !== undefined ? trimmedNote || undefined : r.reviewNote,
+              reviewedBy: status === 'rejected' || status === 'delivered' || status === 'purchasing' ? reviewer : r.reviewedBy,
             }
           : r
       )
@@ -1610,7 +1681,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         date: new Date().toISOString().slice(0, 10),
         groupId: target.groupId,
         source: 'support_purchase',
-        recordedBy: session?.displayName || 'إدارة الخدمات المساندة',
+        recordedBy: reviewer,
       });
     } else {
       const label =
@@ -1621,8 +1692,24 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : status === 'rejected'
           ? 'مرفوض'
           : 'قيد المراجعة';
-      notify(`تم تحديث حالة طلب المشتريات إلى "${label}".`);
+      notify(
+        status === 'rejected'
+          ? `تم رد طلب المشتريات "${target.itemTitle}" مع الملاحظات للمشرف.`
+          : `تم تحديث حالة طلب المشتريات إلى "${label}".`,
+        status === 'rejected' ? 'amber' : 'emerald'
+      );
     }
+  };
+
+  const deletePurchaseRequest = (id: string) => {
+    const target = purchaseRequests.find((r) => r.id === id);
+    if (!target) return;
+    if (target.status !== 'pending') {
+      notify('لا يمكن التراجع عن طلب مشتريات قيد التنفيذ أو مكتمل.', 'amber');
+      return;
+    }
+    setPurchaseRequests((prev) => prev.filter((r) => r.id !== id));
+    notify(`تم التراجع عن طلب المشتريات "${target.itemTitle}" وحذفه.`, 'amber');
   };
 
   const addDesignRequest = (payload: Omit<DesignRequest, 'id' | 'status' | 'createdAt'>) => {
@@ -1633,7 +1720,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createdAt: 'الآن',
     };
     setDesignRequests((prev) => [req, ...prev]);
-    notify(`تم إرسال طلب التصميم "${payload.title}" إلى إدارة الخدمات المساندة.`);
+    notify(`تم إرسال طلب التصميم "${payload.title}" إلى المسؤول الإعلامي.`);
   };
 
   const updateDesignStatus = (id: string, status: DesignStatus) => {
@@ -1646,19 +1733,43 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setSupervisorAttendance = (
     weekNumber: number,
     supervisorId: string,
-    status: AttendanceStatus
+    status: AttendanceStatus | null
   ) => {
     const key = `${weekNumber}:${supervisorId}`;
-    setSupervisorAttendanceState((prev) => ({
-      ...prev,
-      [key]: status,
-    }));
+    setSupervisorAttendanceState((prev) => {
+      const next = { ...prev };
+      if (!status) {
+        delete next[key];
+      } else {
+        next[key] = status;
+      }
+      return next;
+    });
+    if (!status) {
+      notify(`تم مسح تحضير المشرف للأسبوع ${weekNumber}.`, 'amber');
+      return;
+    }
     const statusAr = status === 'present' ? 'حاضر' : status === 'late' ? 'متأخر' : 'غائب';
     notify(`تم تسجيل تحضير المشرف (${statusAr}) للأسبوع ${weekNumber}.`);
   };
 
-  const getSupervisorAttendance = (weekNumber: number, supervisorId: string): AttendanceStatus => {
-    return supervisorAttendance[`${weekNumber}:${supervisorId}`] ?? 'present';
+  const clearSupervisorWeekAttendance = (weekNumber: number) => {
+    const prefix = `${weekNumber}:`;
+    setSupervisorAttendanceState((prev) => {
+      const next: SupervisorAttendanceMap = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (!k.startsWith(prefix)) next[k] = v;
+      });
+      return next;
+    });
+    notify(`تم تفريغ تحضير المشرفين للأسبوع ${weekNumber}.`, 'amber');
+  };
+
+  const getSupervisorAttendance = (
+    weekNumber: number,
+    supervisorId: string
+  ): AttendanceStatus | undefined => {
+    return supervisorAttendance[`${weekNumber}:${supervisorId}`];
   };
 
   /* === Core Student / Parent / Supervisor / Admin Actions === */
@@ -1835,7 +1946,10 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const prevPoints = getAttendanceStatusPoints(prevStatus);
     const nextPoints = getAttendanceStatusPoints(status);
-    const delta = nextPoints - prevPoints;
+    const wasUniform = Boolean(weeklyUniform[key]);
+    const shouldStripUniform = status === 'absent' && wasUniform;
+    const uniformDelta = shouldStripUniform ? -STUDENT_UNIFORM_POINTS : 0;
+    const delta = nextPoints - prevPoints + uniformDelta;
 
     setWeeklyAttendanceState((prev) => {
       const next = { ...prev };
@@ -1846,6 +1960,14 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return next;
     });
+
+    if (shouldStripUniform) {
+      setWeeklyUniformState((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
 
     if (delta !== 0 || weekNumber === activeWeek) {
       setStudents((prev) =>
@@ -1867,6 +1989,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? `حضور الأسبوع ${weekNumber}`
         : status === 'late'
         ? `تأخر الأسبوع ${weekNumber}`
+        : shouldStripUniform
+        ? `غياب الأسبوع ${weekNumber} (وإزالة نقاط الزي)`
         : `غياب الأسبوع ${weekNumber}`;
 
       const logEntry: PointLog = {
@@ -1913,8 +2037,70 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     notify(
-      `تم تسجيل ${studentName} (${statusAr}) للأسبوع ${weekNumber}${deltaLabel}.`,
+      shouldStripUniform
+        ? `تم تسجيل ${studentName} (غائب) وإزالة الزي تلقائياً${deltaLabel}.`
+        : `تم تسجيل ${studentName} (${statusAr}) للأسبوع ${weekNumber}${deltaLabel}.`,
       status === 'absent' ? 'amber' : 'emerald'
+    );
+  };
+
+  const getStudentWeekUniform = (weekNumber: number, studentId: string): boolean => {
+    return Boolean(weeklyUniform[`${weekNumber}:${studentId}`]);
+  };
+
+  const setStudentWeekUniform = (weekNumber: number, studentId: string, worn: boolean) => {
+    const key = `${weekNumber}:${studentId}`;
+    const target = students.find((s) => s.id === studentId);
+    const studentName = target ? target.name.split(' ')[0] : '';
+    const currentStatus = weeklyAttendance[key];
+
+    if (worn && currentStatus === 'absent') {
+      notify(`لا يمكن احتساب الزي للطالب ${studentName} لأنه مسجّل غائباً.`, 'amber');
+      return;
+    }
+
+    const prevWorn = Boolean(weeklyUniform[key]);
+    if (prevWorn === worn) return;
+
+    const delta = worn ? STUDENT_UNIFORM_POINTS : -STUDENT_UNIFORM_POINTS;
+
+    setWeeklyUniformState((prev) => {
+      const next = { ...prev };
+      if (!worn) {
+        delete next[key];
+      } else {
+        next[key] = true;
+      }
+      return next;
+    });
+
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId ? { ...s, points: Math.max(0, s.points + delta) } : s
+      )
+    );
+
+    if (target) {
+      const logEntry: PointLog = {
+        id: `pl-uni-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        studentId,
+        groupId: target.groupId,
+        amount: delta,
+        reason: worn
+          ? `لبس الزي — الأسبوع ${weekNumber}`
+          : `إلغاء احتساب الزي — الأسبوع ${weekNumber}`,
+        awardedBy: session?.displayName || 'نظام التحضير التلقائي',
+        note: `تحديث تلقائي لنقاط الزي (${delta > 0 ? `+${delta}` : delta} نقطة)`,
+        timestamp: 'الآن',
+      };
+      setPointLogs((prev) => [logEntry, ...prev]);
+    }
+
+    notify(
+      worn
+        ? `تم احتساب الزي للطالب ${studentName} (+${STUDENT_UNIFORM_POINTS} نقطة).`
+        : `تم إلغاء الزي للطالب ${studentName} (-${STUDENT_UNIFORM_POINTS} نقطة).`,
+      worn ? 'emerald' : 'amber'
     );
   };
 
@@ -2147,11 +2333,16 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ...payload,
       id: `gp-${Date.now()}`,
       createdAt: 'الآن',
+      targetMode: payload.targetMode ?? 'all',
     };
     setGroupPrograms((prev) => [prog, ...prev]);
-    notify(
-      `تم نشر برنامج "${payload.title}" وظهرت خطواته مباشرة في بوابة طلاب ${GROUP_MAP[payload.groupId].name}.`
-    );
+    const scopeLabel =
+      prog.targetMode === 'subgroups'
+        ? 'للمجموعات الداخلية المحددة'
+        : prog.targetMode === 'students'
+        ? 'للطلاب المحددين'
+        : `لجميع طلاب ${GROUP_MAP[payload.groupId].name}`;
+    notify(`تم نشر برنامج "${payload.title}" وظهرت خطواته مباشرة ${scopeLabel}.`);
   };
 
   const appendGroupProgramItem = (programId: string, item: Omit<GroupProgramItem, 'id'>) => {
@@ -2160,6 +2351,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: item.title.trim(),
       description: item.description?.trim() || undefined,
+      youtubeUrl: item.youtubeUrl?.trim() || undefined,
       readingQuestions: item.readingQuestions?.map((q) => q.trim()).filter(Boolean),
       points: Math.max(5, Number(item.points) || 15),
     };
@@ -2181,6 +2373,111 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteGroupProgram = (programId: string) => {
     setGroupPrograms((prev) => prev.filter((p) => p.id !== programId));
     notify('تم حذف البرنامج من قائمة برامج المجموعة.', 'amber');
+  };
+
+  /* === Internal Sub-Groups inside each Group === */
+  const createSubGroup = (groupId: GroupId, name: string, accentHex = '#0b5d44') => {
+    const clean = name.trim();
+    if (!clean) return;
+    const team: GroupSubTeam = {
+      id: `sg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      groupId,
+      name: clean,
+      accentHex,
+      studentIds: [],
+      bonusPoints: 0,
+      createdAt: 'الآن',
+    };
+    setSubGroups((prev) => [...prev, team]);
+    notify(`تم إنشاء المجموعة الداخلية «${clean}» داخل ${GROUP_MAP[groupId].name}.`);
+  };
+
+  const updateSubGroup = (
+    subGroupId: string,
+    patch: { name?: string; accentHex?: string }
+  ) => {
+    setSubGroups((prev) =>
+      prev.map((sg) =>
+        sg.id === subGroupId
+          ? {
+              ...sg,
+              name: patch.name !== undefined ? patch.name.trim() || sg.name : sg.name,
+              accentHex: patch.accentHex ?? sg.accentHex,
+            }
+          : sg
+      )
+    );
+    notify('تم تحديث بيانات المجموعة الداخلية.');
+  };
+
+  const deleteSubGroup = (subGroupId: string) => {
+    setSubGroups((prev) => prev.filter((sg) => sg.id !== subGroupId));
+    setSubGroupPointLogs((prev) => prev.filter((lg) => lg.subGroupId !== subGroupId));
+    notify('تم حذف المجموعة الداخلية.', 'amber');
+  };
+
+  const assignStudentToSubGroup = (
+    groupId: GroupId,
+    studentId: string,
+    subGroupId: string | null
+  ) => {
+    setSubGroups((prev) =>
+      prev.map((sg) => {
+        if (sg.groupId !== groupId) return sg;
+        const withoutStudent = sg.studentIds.filter((id) => id !== studentId);
+        if (subGroupId && sg.id === subGroupId) {
+          return { ...sg, studentIds: [...withoutStudent, studentId] };
+        }
+        return { ...sg, studentIds: withoutStudent };
+      })
+    );
+  };
+
+  const awardSubGroupPoints = (
+    subGroupId: string,
+    amount: number,
+    reason: string,
+    awardedBy?: string,
+    distributeToStudents = false
+  ) => {
+    const cleanAmt = Math.round(amount);
+    if (!cleanAmt) return;
+    const team = subGroups.find((sg) => sg.id === subGroupId);
+    if (!team) return;
+    const cleanReason = reason.trim() || (cleanAmt > 0 ? 'نقاط تميز للمجموعة الداخلية' : 'خصم نقاط');
+    const actor = awardedBy || session?.displayName || 'مشرف المجموعة';
+
+    if (distributeToStudents && team.studentIds.length > 0) {
+      awardPoints({
+        studentIds: team.studentIds,
+        amount: cleanAmt,
+        reason: `${cleanReason} (فريق ${team.name})`,
+        awardedBy: actor,
+      });
+    } else {
+      setSubGroups((prev) =>
+        prev.map((sg) =>
+          sg.id === subGroupId ? { ...sg, bonusPoints: sg.bonusPoints + cleanAmt } : sg
+        )
+      );
+      notify(
+        `${cleanAmt > 0 ? 'تمت إضافة +' : 'تم خصم '}${cleanAmt} نقطة ${
+          cleanAmt > 0 ? 'إلى' : 'من'
+        } رصيد «${team.name}» مباشرة.`
+      );
+    }
+
+    const log: SubGroupPointLog = {
+      id: `sgl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      groupId: team.groupId,
+      subGroupId,
+      amount: cleanAmt,
+      reason: cleanReason,
+      awardedBy: actor,
+      distributedToStudents: distributeToStudents && team.studentIds.length > 0,
+      timestamp: 'الآن',
+    };
+    setSubGroupPointLogs((prev) => [log, ...prev].slice(0, 100));
   };
 
   const submitProgramItem = (
@@ -2479,6 +2776,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const addPedagogicalNote = ({
     studentId,
+    targetScope = 'student',
+    groupId,
     author,
     category,
     content,
@@ -2514,6 +2813,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const newNote: PedagogicalNote = {
       id: `n-${Date.now()}`,
       studentId,
+      targetScope,
+      groupId,
       author,
       category,
       content: trimmed,
@@ -2525,7 +2826,11 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       treatmentCompleted: false,
     };
     setNotes((prev) => [newNote, ...prev]);
-    notify('تم حفظ الملاحظة التربوية وخطط التطوير والعلاج في سجل الطالب.');
+    notify(
+      targetScope === 'group'
+        ? 'تم حفظ الملاحظة التربوية وخطط التطوير والعلاج للمجموعة كاملة.'
+        : 'تم حفظ الملاحظة التربوية وخطط التطوير والعلاج في سجل الطالب.'
+    );
   };
 
   const toggleNoteTreatmentCompleted = (noteId: string) => {
@@ -3691,15 +3996,18 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStudentFeeStatus,
         submitSupervisorInvoice,
         reviewSupervisorInvoice,
+        deleteSupervisorInvoice,
         addFinanceTransaction,
         purchaseRequests,
         addPurchaseRequest,
         updatePurchaseStatus,
+        deletePurchaseRequest,
         designRequests,
         addDesignRequest,
         updateDesignStatus,
         supervisorAttendance,
         setSupervisorAttendance,
+        clearSupervisorWeekAttendance,
         getSupervisorAttendance,
         toggleTaskCompletion,
         addWeeklyTask,
@@ -3708,6 +4016,9 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         weeklyAttendance,
         getStudentWeekAttendance,
         setStudentWeekAttendance,
+        weeklyUniform,
+        getStudentWeekUniform,
+        setStudentWeekUniform,
         setAttendance,
         updateStudentSocialProfile,
         updateStudentPin,
@@ -3734,6 +4045,13 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         programSubmissions,
         submitProgramItem,
         unsubmitProgramItem,
+        subGroups,
+        subGroupPointLogs,
+        createSubGroup,
+        updateSubGroup,
+        deleteSubGroup,
+        assignStudentToSubGroup,
+        awardSubGroupPoints,
         approvedSchedules,
         isScheduleApproved,
         toggleScheduleApproval,

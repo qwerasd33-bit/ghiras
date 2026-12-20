@@ -11,14 +11,18 @@ import {
   PlaySquare,
   QrCode,
   Receipt,
+  RotateCcw,
+  Shirt,
   ShoppingBag,
   UserCheck,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
 import { useGhiras } from '../context/GhirasContext';
+import { getStaffGreeting } from '../utils/staffGreeting';
 import {
   ALL_STAFF_ROSTER,
   GROUP_MAP,
@@ -87,13 +91,18 @@ export const SupportServicesPortal: React.FC = () => {
     setDesignerPhone,
     getSupervisorAttendance,
     setSupervisorAttendance,
+    clearSupervisorWeekAttendance,
     getStudentWeekAttendance,
     setStudentWeekAttendance,
+    getStudentWeekUniform,
+    setStudentWeekUniform,
   } = useGhiras();
 
   const [activeTab, setActiveTab] = useState<SupportTab>('supervisors_attendance');
   const [staffFilter, setStaffFilter] = useState<'all' | StaffCategory>('all');
   const [selectedStudentGroup, setSelectedStudentGroup] = useState<GroupId>('qabas1');
+  const [rejectingPurchaseId, setRejectingPurchaseId] = useState<string | null>(null);
+  const [rejectNoteDraft, setRejectNoteDraft] = useState('');
 
   // Support Services Invoice Upload & Offline ZATCA QR Scanner State
   const [invTarget, setInvTarget] = useState<'support' | GroupId>('support');
@@ -277,13 +286,15 @@ export const SupportServicesPortal: React.FC = () => {
     let present = 0;
     let late = 0;
     let absent = 0;
+    let unmarked = 0;
     ALL_STAFF_ROSTER.forEach((member) => {
       const status = getSupervisorAttendance(activeWeek, member.id);
       if (status === 'present') present += 1;
       else if (status === 'late') late += 1;
-      else absent += 1;
+      else if (status === 'absent') absent += 1;
+      else unmarked += 1;
     });
-    return { present, late, absent };
+    return { present, late, absent, unmarked };
   }, [activeWeek, getSupervisorAttendance]);
 
   const adminStaff = useMemo(
@@ -337,7 +348,13 @@ export const SupportServicesPortal: React.FC = () => {
             <button
               key={opt.id}
               type="button"
-              onClick={() => setSupervisorAttendance(activeWeek, member.id, opt.id)}
+              onClick={() =>
+                setSupervisorAttendance(
+                  activeWeek,
+                  member.id,
+                  status === opt.id ? null : opt.id
+                )
+              }
               className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors cursor-pointer ${
                 status === opt.id
                   ? opt.activeClass
@@ -359,7 +376,7 @@ export const SupportServicesPortal: React.FC = () => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div>
             <p className="text-xs font-bold text-emerald-100/90">
-              إدارة الخدمات المساندة · {session?.displayName}
+              {getStaffGreeting(session?.displayName)} · إدارة الخدمات المساندة
             </p>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl mt-1">
               المشتريات والتصاميم والفواتير والتحضير
@@ -461,6 +478,15 @@ export const SupportServicesPortal: React.FC = () => {
                   أ{w}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => clearSupervisorWeekAttendance(activeWeek)}
+                className="h-9 px-3 rounded-xl bg-white/75 border border-rose-500/25 text-rose-800 hover:bg-rose-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                title="تفريغ تحضير جميع المشرفين لهذا الأسبوع"
+              >
+                <RotateCcw size={13} />
+                <span>تفريغ الأسبوع</span>
+              </button>
             </div>
           </div>
 
@@ -591,6 +617,23 @@ export const SupportServicesPortal: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {purchaseRequests.map((req) => {
               const meta = PURCHASE_STATUS_META[req.status];
+              const groupInfo = GROUP_MAP[req.groupId];
+              const matchedSupervisor =
+                groupInfo.supervisors.find((s) => s.name === req.requestedBy) ??
+                groupInfo.supervisors[0];
+              const isRejecting = rejectingPurchaseId === req.id;
+              const waMessage = [
+                `السلام عليكم ${req.requestedBy}،`,
+                `بخصوص طلب المشتريات لمجموعة ${groupInfo.name}:`,
+                `• الصنف: ${req.itemTitle}`,
+                `• الكمية: ${req.quantity}`,
+                req.estimatedCost > 0 ? `• التكلفة التقديرية: ${req.estimatedCost} ر.س` : '',
+                `• الحالة الحالية: ${meta.label}`,
+                req.reviewNote ? `• ملاحظة الرد: ${req.reviewNote}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n');
+
               return (
                 <article
                   key={req.id}
@@ -603,7 +646,7 @@ export const SupportServicesPortal: React.FC = () => {
                           {req.itemTitle}
                         </span>
                         <span className="text-xs text-[#4a695c]">
-                          مجموعة {GROUP_MAP[req.groupId].name} · {req.requestedBy} · {req.createdAt}
+                          مجموعة {groupInfo.name} · {req.requestedBy} · {req.createdAt}
                         </span>
                       </div>
                       <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${meta.tone}`}>
@@ -619,39 +662,115 @@ export const SupportServicesPortal: React.FC = () => {
                     {req.notes && (
                       <p className="text-xs text-[#4a695c] leading-relaxed">{req.notes}</p>
                     )}
+
+                    {req.status === 'rejected' && req.reviewNote && (
+                      <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-xs text-rose-900">
+                        <strong className="block text-[11px]">ملاحظات رد الطلب:</strong>
+                        <span>{req.reviewNote}</span>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="pt-3 border-t glass-divider flex flex-wrap items-center justify-between gap-2">
-                    {req.loggedToFinance ? (
-                      <span className="text-xs font-bold text-emerald-800 inline-flex items-center gap-1">
-                        <CheckCircle2 size={14} />
-                        مُرحّل للمسؤول المالي ({req.actualCost ?? req.estimatedCost} ر.س)
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-[#567165]">تحديث حالة التنفيذ:</span>
+                  <div className="pt-3 border-t glass-divider space-y-2.5">
+                    {isRejecting && (
+                      <div className="rounded-xl bg-rose-500/8 border border-rose-500/25 p-3 space-y-2">
+                        <label className="text-[11px] font-extrabold text-rose-900 block">
+                          سبب / ملاحظات رد الطلب للمشرف:
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={rejectNoteDraft}
+                          onChange={(e) => setRejectNoteDraft(e.target.value)}
+                          placeholder="مثال: نرجو توضيح الكمية أو إرفاق بديل مناسب..."
+                          className="w-full glass-input rounded-xl px-3 py-2 text-xs text-[#0b261d] resize-none"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingPurchaseId(null);
+                              setRejectNoteDraft('');
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-white/80 text-[#375549] text-xs font-bold cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updatePurchaseStatus(
+                                req.id,
+                                'rejected',
+                                undefined,
+                                false,
+                                rejectNoteDraft.trim() || 'تم رد الطلب لمراجعة التفاصيل مع مسؤول المشتريات.'
+                              );
+                              setRejectingPurchaseId(null);
+                              setRejectNoteDraft('');
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-bold hover:bg-rose-800 cursor-pointer"
+                          >
+                            تأكيد رد الطلب
+                          </button>
+                        </div>
+                      </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {req.status === 'pending' && (
-                        <button
-                          type="button"
-                          onClick={() => updatePurchaseStatus(req.id, 'purchasing')}
-                          className="px-3 py-1.5 rounded-xl bg-sky-700 text-white text-xs font-bold cursor-pointer hover:bg-sky-800"
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {req.loggedToFinance ? (
+                        <span className="text-xs font-bold text-emerald-800 inline-flex items-center gap-1">
+                          <CheckCircle2 size={14} />
+                          مُرحّل للمسؤول المالي ({req.actualCost ?? req.estimatedCost} ر.س)
+                        </span>
+                      ) : matchedSupervisor?.phone ? (
+                        <a
+                          href={buildWhatsAppUrl(matchedSupervisor.phone, waMessage)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors shadow-xs"
                         >
-                          بدء الشراء
-                        </button>
+                          <MessageCircle size={14} />
+                          <span>تواصل واتس عن الطلب</span>
+                        </a>
+                      ) : (
+                        <span className="text-[11px] text-[#567165]">تحديث حالة التنفيذ:</span>
                       )}
-                      {req.status !== 'delivered' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updatePurchaseStatus(req.id, 'delivered', req.estimatedCost, true)
-                          }
-                          className="px-3 py-1.5 rounded-xl bg-[#0b5d44] text-white text-xs font-bold cursor-pointer hover:bg-[#084c37]"
-                        >
-                          تم التسليم وترحيل للمالي
-                        </button>
-                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {req.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => updatePurchaseStatus(req.id, 'purchasing')}
+                            className="px-3 py-1.5 rounded-xl bg-sky-700 text-white text-xs font-bold cursor-pointer hover:bg-sky-800"
+                          >
+                            بدء الشراء
+                          </button>
+                        )}
+                        {(req.status === 'pending' || req.status === 'purchasing') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingPurchaseId(req.id);
+                              setRejectNoteDraft(req.reviewNote ?? '');
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-rose-500/20"
+                          >
+                            <XCircle size={13} />
+                            <span>رد الطلب</span>
+                          </button>
+                        )}
+                        {req.status !== 'delivered' && req.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updatePurchaseStatus(req.id, 'delivered', req.estimatedCost, true)
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-[#0b5d44] text-white text-xs font-bold cursor-pointer hover:bg-[#084c37]"
+                          >
+                            تم التسليم وترحيل للمالي
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -670,8 +789,8 @@ export const SupportServicesPortal: React.FC = () => {
                 طلبات التصاميم والمطبوعات
               </h2>
               <p className="text-xs text-[#4a695c] mt-0.5">
-                طلبات البنرات والبطاقات والشهادات الواردة من المجموعات، مع إمكانية إرسال كل طلب
-                مباشرة للمصمم عبر واتساب.
+                أصبحت طلبات التصاميم الجديدة والمقاطع الأسبوعية تُدار عبر بوابة «المسؤول الإعلامي»
+                مع بقاء إمكانية الاطلاع والتحويل المباشر هنا.
               </p>
             </div>
 
@@ -1080,16 +1199,18 @@ export const SupportServicesPortal: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {groupStudents.map((s) => {
               const currentStatus = getStudentWeekAttendance(activeWeek, s.id);
+              const woreUniform = getStudentWeekUniform(activeWeek, s.id);
+              const isAbsent = currentStatus === 'absent';
               return (
                 <div
                   key={s.id}
-                  className="rounded-2xl bg-white/75 border border-white/90 px-4 py-3 flex items-center justify-between gap-3 text-xs"
+                  className="rounded-2xl bg-white/75 border border-white/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs"
                 >
                   <div className="min-w-0">
                     <span className="font-bold text-sm text-[#0b261d] block truncate">{s.name}</span>
                     <span className="text-[11px] text-[#567165]">{s.grade}</span>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 shrink-0">
                     {(
                       [
                         { id: 'present', label: 'حاضر', activeClass: 'bg-emerald-700 text-white' },
@@ -1116,6 +1237,28 @@ export const SupportServicesPortal: React.FC = () => {
                         {opt.label}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      disabled={isAbsent}
+                      onClick={() => setStudentWeekUniform(activeWeek, s.id, !woreUniform)}
+                      title={
+                        isAbsent
+                          ? 'لا يمكن احتساب الزي لطالب غائب'
+                          : woreUniform
+                          ? 'إلغاء احتساب الزي (-١٠ نقاط)'
+                          : 'احتساب لبس الزي (+١٠ نقاط)'
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg font-bold inline-flex items-center gap-1 transition-colors ${
+                        isAbsent
+                          ? 'bg-slate-200/70 text-slate-400 border border-slate-300/60 cursor-not-allowed'
+                          : woreUniform
+                          ? 'bg-sky-700 text-white cursor-pointer'
+                          : 'bg-white text-sky-900 border border-sky-600/25 hover:bg-sky-50 cursor-pointer'
+                      }`}
+                    >
+                      <Shirt size={13} />
+                      <span>الزي</span>
+                    </button>
                   </div>
                 </div>
               );

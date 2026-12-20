@@ -11,6 +11,7 @@ import {
   Receipt,
   Send,
   ShoppingBag,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -92,8 +93,10 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
   const {
     invoices,
     submitSupervisorInvoice,
+    deleteSupervisorInvoice,
     purchaseRequests,
     addPurchaseRequest,
+    deletePurchaseRequest,
     designRequests,
     addDesignRequest,
   } = useGhiras();
@@ -452,7 +455,9 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
             <div>
               <p className="text-sm font-extrabold text-emerald-950">{whatsAppPrompt.title}</p>
               <p className="text-xs text-[#375549] mt-0.5">
-                يمكنك الآن إرسال نسخة من الطلب مباشرة عبر واتساب إلى مسؤول المالية والخدمات المساندة (أ. محمد الدريبي).
+                {requestKind === 'design' && whatsAppPrompt.title.includes('التصميم')
+                  ? 'يمكنك الآن إرسال نسخة من الطلب عبر واتساب إلى المسؤول الإعلامي أو المتابعة من المنصة.'
+                  : 'يمكنك الآن إرسال نسخة من الطلب مباشرة عبر واتساب إلى مسؤول المالية والخدمات المساندة (أ. محمد الدريبي).'}
               </p>
             </div>
           </div>
@@ -772,20 +777,41 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
                       </button>
 
                       {isOpen && (
-                        <div className="px-3.5 pb-3 pt-2 border-t border-[#0b261d]/8 bg-emerald-500/5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                        <div className="px-3.5 pb-3 pt-2 border-t border-[#0b261d]/8 bg-emerald-500/5 space-y-2.5 text-xs">
                           <p className="text-[#375549]">{inv.summary}</p>
-                          <a
-                            href={buildWhatsAppUrl(
-                              SUPPORT_FINANCE_PHONE,
-                              buildInvoiceWaMessage(inv)
+                          {inv.status === 'rejected' && inv.reviewNote && (
+                            <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-rose-900">
+                              <strong className="block text-[11px]">ملاحظات رد الفاتورة:</strong>
+                              <span>{inv.reviewNote}</span>
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <a
+                              href={buildWhatsAppUrl(
+                                SUPPORT_FINANCE_PHONE,
+                                buildInvoiceWaMessage(inv)
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-800 whitespace-nowrap"
+                            >
+                              <MessageCircle size={14} />
+                              <span>إرسال كرسالة واتساب للمسؤول</span>
+                            </a>
+                            {inv.status === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  deleteSupervisorInvoice(inv.id);
+                                  setExpandedItemKey(null);
+                                }}
+                                className="px-3.5 py-2 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-800 font-bold inline-flex items-center justify-center gap-1.5 hover:bg-rose-500/20 cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 size={14} />
+                                <span>التراجع عن الفاتورة</span>
+                              </button>
                             )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-800 whitespace-nowrap shrink-0"
-                          >
-                            <MessageCircle size={14} />
-                            <span>إرسال كرسالة واتساب للمسؤول</span>
-                          </a>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -803,7 +829,7 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
               طلبات الخدمات المساندة
             </h2>
             <p className="text-xs text-[#4a695c] mt-0.5">
-              ارفع طلب مشتريات أو تصميم ليصل مباشرة لإدارة الخدمات المساندة.
+              طلبات المشتريات تصل لإدارة الخدمات المساندة، وطلبات التصاميم تُرسل مباشرة إلى المسؤول الإعلامي.
             </p>
           </div>
 
@@ -943,7 +969,7 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
               <span>
                 {requestKind === 'purchase'
                   ? 'رفع طلب المشتريات للخدمات المساندة'
-                  : 'رفع طلب التصميم للخدمات المساندة'}
+                  : 'رفع طلب التصميم للمسؤول الإعلامي'}
               </span>
             </button>
           </form>
@@ -973,11 +999,23 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
                           مشتريات: {p.itemTitle}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[11px] font-bold text-emerald-800">
+                          <span
+                            className={`text-[11px] font-bold ${
+                              p.status === 'delivered'
+                                ? 'text-emerald-800'
+                                : p.status === 'purchasing'
+                                ? 'text-sky-800'
+                                : p.status === 'rejected'
+                                ? 'text-rose-700'
+                                : 'text-amber-800'
+                            }`}
+                          >
                             {p.status === 'delivered'
                               ? 'تم التسليم ✓'
                               : p.status === 'purchasing'
                               ? 'جاري الشراء'
+                              : p.status === 'rejected'
+                              ? 'تم الرد / مرفوض'
                               : 'قيد المراجعة'}
                           </span>
                           <ChevronDown
@@ -993,18 +1031,39 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
                             {p.estimatedCost > 0 && ` · التكلفة التقديرية: ${p.estimatedCost} ر.س`}
                             {p.notes && ` · ${p.notes}`}
                           </p>
-                          <a
-                            href={buildWhatsAppUrl(
-                              SUPPORT_FINANCE_PHONE,
-                              buildPurchaseWaMessage(p)
+                          {p.status === 'rejected' && p.reviewNote && (
+                            <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-[11px] text-rose-900">
+                              <strong className="block">ملاحظات مسؤول المشتريات عند رد الطلب:</strong>
+                              <span>{p.reviewNote}</span>
+                            </div>
+                          )}
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <a
+                              href={buildWhatsAppUrl(
+                                SUPPORT_FINANCE_PHONE,
+                                buildPurchaseWaMessage(p)
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1 py-2 px-3 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-800"
+                            >
+                              <MessageCircle size={14} />
+                              <span>إرسال الطلب كرسالة واتساب</span>
+                            </a>
+                            {p.status === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  deletePurchaseRequest(p.id);
+                                  setExpandedItemKey(null);
+                                }}
+                                className="py-2 px-3 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-800 font-bold inline-flex items-center justify-center gap-1.5 hover:bg-rose-500/20 cursor-pointer"
+                              >
+                                <Trash2 size={14} />
+                                <span>التراجع عن الطلب</span>
+                              </button>
                             )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full py-2 px-3 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-800"
-                          >
-                            <MessageCircle size={14} />
-                            <span>إرسال الطلب كرسالة واتساب للمسؤول</span>
-                          </a>
+                          </div>
                         </div>
                       )}
                     </div>

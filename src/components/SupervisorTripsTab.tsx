@@ -26,6 +26,10 @@ import {
   TripSlotType,
   TripStatus,
 } from '../types/ghiras';
+import {
+  buildTripStudentCountOptions,
+  calculateTripFeeForCount,
+} from '../utils/financeRules';
 
 interface SupervisorTripsTabProps {
   groupId: GroupId;
@@ -121,6 +125,7 @@ const COST_CATEGORIES: TripCostCategory[] = [
 
 export const SupervisorTripsTab: React.FC<SupervisorTripsTabProps> = ({ groupId }) => {
   const {
+    students,
     tripPlans,
     tripCostTemplates,
     createTripPlan,
@@ -132,6 +137,10 @@ export const SupervisorTripsTab: React.FC<SupervisorTripsTabProps> = ({ groupId 
   } = useGhiras();
 
   const group = GROUP_MAP[groupId];
+  const groupStudentsCount = useMemo(
+    () => students.filter((s) => s.groupId === groupId).length,
+    [students, groupId]
+  );
 
   const groupTrips = useMemo(
     () => tripPlans.filter((t) => t.groupId === groupId),
@@ -378,7 +387,15 @@ export const SupervisorTripsTab: React.FC<SupervisorTripsTabProps> = ({ groupId 
 
   const budgetTotals = useMemo(() => {
     if (!activeTrip) {
-      return { totalBudget: 0, perStudent: 0, totalContributions: 0, netOnFund: 0 };
+      return {
+        totalBudget: 0,
+        perStudent: 0,
+        totalContributions: 0,
+        netOnFund: 0,
+        maxFeeStudents: 15,
+        feeOptions: [] as ReturnType<typeof calculateTripFeeForCount>[],
+        selectedFeeOption: calculateTripFeeForCount(0, 15),
+      };
     }
     const totalBudget = activeTrip.budgetItems.reduce(
       (sum, item) => sum + item.quantity * item.unitCost,
@@ -388,8 +405,21 @@ export const SupervisorTripsTab: React.FC<SupervisorTripsTabProps> = ({ groupId 
     const perStudent = Math.round(totalBudget / count);
     const totalContributions = Math.max(0, activeTrip.studentContribution || 0) * count;
     const netOnFund = Math.max(0, totalBudget - totalContributions);
-    return { totalBudget, perStudent, totalContributions, netOnFund };
-  }, [activeTrip]);
+    const maxFeeStudents = Math.max(15, groupStudentsCount, count);
+    const feeCounts = buildTripStudentCountOptions(maxFeeStudents, 15);
+    const feeOptions = feeCounts.map((n) => calculateTripFeeForCount(totalBudget, n));
+    const selectedFeeOption = calculateTripFeeForCount(totalBudget, Math.max(15, count));
+
+    return {
+      totalBudget,
+      perStudent,
+      totalContributions,
+      netOnFund,
+      maxFeeStudents,
+      feeOptions,
+      selectedFeeOption,
+    };
+  }, [activeTrip, groupStudentsCount]);
 
   const scheduledCellsCount = activeTrip ? Object.keys(activeTrip.scheduleCells).length : 0;
 
@@ -1280,22 +1310,25 @@ export const SupervisorTripsTab: React.FC<SupervisorTripsTabProps> = ({ groupId 
               />
             </form>
 
-            {/* Financial Summary & Student Contribution Calculation */}
+            {/* Financial Summary & Independent Overnight Trip Fee Calculator */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
               <div className="rounded-2xl bg-white/70 border border-white/90 p-3.5">
-                <span className="text-[#4a695c] font-bold block">إجمالي الموازنة التقديرية</span>
+                <span className="text-[#4a695c] font-bold block">إجمالي تكلفة الرحلة</span>
                 <strong className="font-display text-xl text-[#0b261d] tabular-nums block mt-1">
                   {budgetTotals.totalBudget.toLocaleString('ar-SA')} ر.س
                 </strong>
               </div>
 
-              <div className="rounded-2xl bg-white/70 border border-white/90 p-3.5">
-                <span className="text-[#4a695c] font-bold block">
-                  متوسط التكلفة للطالب ({activeTrip.beneficiariesCount} طالباً)
+              <div className="rounded-2xl bg-emerald-600/12 border border-emerald-700/25 p-3.5">
+                <span className="text-emerald-950 font-bold block">
+                  رسوم الطالب بعد الضريبة وتكوين ({Math.max(15, activeTrip.beneficiariesCount)} طالباً)
                 </span>
-                <strong className="font-display text-xl text-emerald-800 tabular-nums block mt-1">
-                  {budgetTotals.perStudent.toLocaleString('ar-SA')} ر.س
+                <strong className="font-display text-xl text-emerald-900 tabular-nums block mt-1">
+                  {budgetTotals.selectedFeeOption.feePerStudent.toLocaleString('ar-SA')} ر.س
                 </strong>
+                <span className="text-[11px] text-emerald-800 block">
+                  يغطي ١٥٪ ضريبة + ٢٠٪ تكوين من الباقي
+                </span>
               </div>
 
               <div className="rounded-2xl bg-white/70 border border-white/90 p-3.5 space-y-1">
@@ -1303,7 +1336,7 @@ export const SupervisorTripsTab: React.FC<SupervisorTripsTabProps> = ({ groupId 
                   htmlFor="trip-student-contrib"
                   className="text-[#4a695c] font-bold block"
                 >
-                  مساهمة الطالب المقترحة (ر.س)
+                  الرسوم المعتمدة للطالب (ر.س)
                 </label>
                 <input
                   id="trip-student-contrib"
@@ -1319,18 +1352,112 @@ export const SupervisorTripsTab: React.FC<SupervisorTripsTabProps> = ({ groupId 
                 />
               </div>
 
-              <div className="rounded-2xl bg-amber-500/12 border border-amber-600/25 p-3.5">
-                <span className="text-amber-950 font-bold block">صافي المطلوب من ميزانية غراس</span>
-                <strong className="font-display text-xl text-amber-900 tabular-nums block mt-1">
-                  {budgetTotals.netOnFund.toLocaleString('ar-SA')} ر.س
+              <div className="rounded-2xl bg-sky-500/10 border border-sky-600/25 p-3.5">
+                <span className="text-sky-950 font-bold block">ميزانية غراس</span>
+                <strong className="font-display text-base text-sky-900 block mt-1">
+                  مستقلة تماماً (٠ ر.س على غراس)
                 </strong>
-                {budgetTotals.totalContributions > 0 && (
-                  <span className="text-[11px] text-amber-800 tabular-nums">
-                    بعد خصم مساهمات ({budgetTotals.totalContributions.toLocaleString('ar-SA')} ر.س)
-                  </span>
-                )}
+                <span className="text-[11px] text-sky-800 block mt-0.5">
+                  رحلات المبيت لا تدخل بميزانية غراس
+                </span>
               </div>
             </div>
+
+            {/* Interactive Student Count Options Table (All students down to 15) */}
+            {budgetTotals.totalBudget > 0 && (
+              <div className="rounded-2xl bg-emerald-700/6 border border-emerald-700/20 p-4 space-y-3 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-display font-extrabold text-sm text-[#0b261d]">
+                      حاسبة رسوم الطلاب للرحلة (من كل الطلاب {budgetTotals.maxFeeStudents} وحتى ١٥ طالباً)
+                    </h4>
+                    <p className="text-[11px] text-[#4a695c] mt-0.5">
+                      يُخصم من إجمالي الرسوم ١٥٪ ضريبة القيمة المضافة ثم ٢٠٪ رسوم شركة تكوين من
+                      الباقي. اضغط على أي خيار لاعتماد العدد والرسوم مباشرة.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-extrabold text-emerald-900 bg-white/80 border border-emerald-700/20 px-2.5 py-1 rounded-lg tabular-nums shrink-0">
+                    صافي مطلوب: {budgetTotals.totalBudget.toLocaleString('ar-SA')} ر.س
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto max-h-72 overflow-y-auto rounded-2xl border border-white/85 bg-white/75">
+                  <table className="w-full min-w-[660px] text-right text-xs border-collapse">
+                    <thead className="sticky top-0 bg-[#0b5d44] text-white font-bold">
+                      <tr>
+                        <th className="py-2.5 px-3">عدد الطلاب</th>
+                        <th className="py-2.5 px-3">رسوم الطالب</th>
+                        <th className="py-2.5 px-3">إجمالي المحصّل</th>
+                        <th className="py-2.5 px-3">الضريبة (١٥٪)</th>
+                        <th className="py-2.5 px-3">تكوين (٢٠٪ من الباقي)</th>
+                        <th className="py-2.5 px-3">الصافي للرحلة</th>
+                        <th className="py-2.5 px-3 text-center">اعتماد</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#0b261d]/8 tabular-nums">
+                      {budgetTotals.feeOptions.map((opt) => {
+                        const isSelected = activeTrip.beneficiariesCount === opt.studentCount;
+                        return (
+                          <tr
+                            key={opt.studentCount}
+                            className={`transition-colors ${
+                              isSelected ? 'bg-emerald-600/14 font-bold' : 'hover:bg-white'
+                            }`}
+                          >
+                            <td className="py-2.5 px-3 font-extrabold text-[#0b261d]">
+                              {opt.studentCount} طالب
+                              {opt.studentCount === budgetTotals.maxFeeStudents && (
+                                <span className="mr-1.5 text-[10px] font-bold text-emerald-800">
+                                  (الكل)
+                                </span>
+                              )}
+                              {opt.studentCount === 15 && (
+                                <span className="mr-1.5 text-[10px] font-bold text-amber-800">
+                                  (الحد الأدنى)
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 font-display font-extrabold text-sm text-emerald-800">
+                              {opt.feePerStudent.toLocaleString('ar-SA')} ر.س
+                            </td>
+                            <td className="py-2.5 px-3 text-[#28473b]">
+                              {opt.grossCollected.toLocaleString('ar-SA')} ر.س
+                            </td>
+                            <td className="py-2.5 px-3 text-rose-700">
+                              -{opt.vatDeduction.toLocaleString('ar-SA')} ر.س
+                            </td>
+                            <td className="py-2.5 px-3 text-rose-700">
+                              -{opt.takweenDeduction.toLocaleString('ar-SA')} ر.س
+                            </td>
+                            <td className="py-2.5 px-3 font-bold text-emerald-900">
+                              {opt.netAvailable.toLocaleString('ar-SA')} ر.س
+                            </td>
+                            <td className="py-2 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateTripPlan(activeTrip.id, {
+                                    beneficiariesCount: opt.studentCount,
+                                    studentContribution: opt.feePerStudent,
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#0b5d44] text-white'
+                                    : 'bg-emerald-700/12 text-emerald-900 hover:bg-emerald-700 hover:text-white'
+                                }`}
+                              >
+                                {isSelected ? 'مختار ✓' : 'اختيار'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* SECTION 5: Submit Trip Plan & Budget to Admin for Approval */}

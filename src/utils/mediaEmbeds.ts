@@ -18,6 +18,12 @@ export const OFFICIAL_SOCIAL_LINKS = [
     href: 'https://www.snapchat.com/add/tc_private?share_id=xDve-i7nsCA&locale=ar-AE',
   },
   {
+    id: 'whatsapp',
+    label: 'واتساب',
+    handle: '+966 50 611 9377',
+    href: 'https://wa.me/966506119377',
+  },
+  {
     id: 'maps',
     label: 'موقع المقر',
     handle: 'خرائط قوقل',

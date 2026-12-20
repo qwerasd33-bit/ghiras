@@ -31,6 +31,7 @@ import { MeetingsManager } from '../components/MeetingsManager';
 import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { useGhiras } from '../context/GhirasContext';
+import { getStaffGreeting } from '../utils/staffGreeting';
 import { GROUP_MAP, GROUPS } from '../data/seedData';
 import {
   CompetitionType,
@@ -291,7 +292,7 @@ export const CommitteePortal: React.FC = () => {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-amber-800 mb-1">
-            صلاحية إشرافية عليا · {session?.displayName}
+            {getStaffGreeting(session?.displayName)} · صلاحية إشرافية عليا ({session?.displayName})
           </p>
           <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0b261d]">
             لجنة الفعاليات

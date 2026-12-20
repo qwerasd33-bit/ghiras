@@ -5,6 +5,7 @@ export type RoleId =
   | 'committee'
   | 'finance'
   | 'support'
+  | 'media'
   | 'admin';
 
 export type GroupId =
@@ -108,6 +109,8 @@ export interface TraitPlanItem {
 export interface PedagogicalNote {
   id: string;
   studentId: string;
+  targetScope?: 'student' | 'group';
+  groupId?: GroupId;
   author: string;
   category?: 'إشادة' | 'متابعة' | 'توجيه تربوي';
   content: string;
@@ -400,6 +403,8 @@ export interface PurchaseRequest {
   neededBy: string;
   notes: string;
   status: PurchaseStatus;
+  reviewNote?: string;
+  reviewedBy?: string;
   loggedToFinance?: boolean;
   createdAt: string;
 }
@@ -425,6 +430,9 @@ export type SupervisorAttendanceMap = Record<string, AttendanceStatus>;
 
 /** key: `${weekNumber}:${studentId}` -> AttendanceStatus (undefined means unmarked) */
 export type WeeklyAttendanceMap = Record<string, AttendanceStatus>;
+
+/** key: `${weekNumber}:${studentId}` -> true when student wore uniform */
+export type WeeklyUniformMap = Record<string, boolean>;
 
 /* === Program Evaluations (تقييم البرنامج) === */
 export type EvaluatorRole = 'admin' | 'supervisor' | 'committee';
@@ -485,6 +493,7 @@ export interface GroupProgramItem {
   title: string;
   weekNumber?: number;
   description?: string;
+  youtubeUrl?: string;
   pageAttachmentDataUrl?: string;
   pageAttachmentName?: string;
   readingQuestions?: string[];
@@ -492,6 +501,8 @@ export interface GroupProgramItem {
   requireTextResponse: boolean;
   points: number;
 }
+
+export type GroupProgramTargetMode = 'all' | 'subgroups' | 'students';
 
 export interface GroupProgram {
   id: string;
@@ -501,7 +512,31 @@ export interface GroupProgram {
   description: string;
   createdBy: string;
   createdAt: string;
+  targetMode?: GroupProgramTargetMode;
+  targetSubGroupIds?: string[];
+  targetStudentIds?: string[];
   items: GroupProgramItem[];
+}
+
+export interface GroupSubTeam {
+  id: string;
+  groupId: GroupId;
+  name: string;
+  accentHex: string;
+  studentIds: string[];
+  bonusPoints: number;
+  createdAt: string;
+}
+
+export interface SubGroupPointLog {
+  id: string;
+  groupId: GroupId;
+  subGroupId: string;
+  amount: number;
+  reason: string;
+  awardedBy: string;
+  distributedToStudents: boolean;
+  timestamp: string;
 }
 
 export interface StudentProgramSubmission {

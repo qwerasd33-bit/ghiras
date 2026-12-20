@@ -31,6 +31,7 @@ import {
   Receipt,
   Search,
   Send,
+  Shirt,
   Sparkles,
   Star,
   Trash2,
@@ -47,8 +48,10 @@ import { StudentSocialProfileModal } from '../components/StudentSocialProfileMod
 import { SupervisorFinanceAndSupportTab } from '../components/SupervisorFinanceAndSupportTab';
 import { SupervisorPersonalHome } from '../components/SupervisorPersonalHome';
 import { SupervisorProgramsTab } from '../components/SupervisorProgramsTab';
+import { SupervisorSubGroupsTab } from '../components/SupervisorSubGroupsTab';
 import { SupervisorTripsTab } from '../components/SupervisorTripsTab';
 import { useGhiras } from '../context/GhirasContext';
+import { getStaffGreeting } from '../utils/staffGreeting';
 import { DELIVERY_METHODS, FAMILY_LABELS, GROUP_TO_FAMILY } from '../data/officialCurriculum';
 import {
   GROUP_MAP,
@@ -106,6 +109,8 @@ export const SupervisorPortal: React.FC = () => {
     toggleScheduleApproval,
     getStudentWeekAttendance,
     setStudentWeekAttendance,
+    getStudentWeekUniform,
+    setStudentWeekUniform,
     programEvaluations,
     getParentContactRecord,
     getPartnershipCard,
@@ -125,6 +130,7 @@ export const SupervisorPortal: React.FC = () => {
     toggleToolkitCompleted,
     groupPrograms,
     programQuestions,
+    subGroups,
     tripPlans,
     notify,
   } = useGhiras();
@@ -146,6 +152,7 @@ export const SupervisorPortal: React.FC = () => {
     | 'calendar'
     | 'curriculum'
     | 'programs'
+    | 'subgroups'
     | 'trips'
     | 'meetings'
     | 'finance_support'
@@ -224,6 +231,19 @@ export const SupervisorPortal: React.FC = () => {
     [students, groupId]
   );
 
+  const groupSubTeams = useMemo(
+    () => subGroups.filter((sg) => sg.groupId === groupId),
+    [subGroups, groupId]
+  );
+
+  const studentSubTeamMap = useMemo(() => {
+    const map = new Map<string, (typeof groupSubTeams)[number]>();
+    groupSubTeams.forEach((sg) => {
+      sg.studentIds.forEach((sid) => map.set(sid, sg));
+    });
+    return map;
+  }, [groupSubTeams]);
+
   const consecutiveAbsentStudents = useMemo(
     () =>
       groupStudents
@@ -258,6 +278,7 @@ export const SupervisorPortal: React.FC = () => {
   }, [groupStudents, studentSearch, attendanceWeek, getStudentWeekAttendance]);
 
   // Structured Pedagogical Note form state (Per-trait dev/treatment plans — NO category pills)
+  const [noteScope, setNoteScope] = useState<'student' | 'group'>('student');
   const [noteStudentId, setNoteStudentId] = useState<string>('');
   const [selectedPositiveTraits, setSelectedPositiveTraits] = useState<string[]>([]);
   const [customPositiveInput, setCustomPositiveInput] = useState('');
@@ -355,8 +376,13 @@ export const SupervisorPortal: React.FC = () => {
 
   const groupNotes = useMemo(() => {
     const ids = new Set(groupStudents.map((s) => s.id));
-    return notes.filter((n) => ids.has(n.studentId));
-  }, [notes, groupStudents]);
+    return notes.filter(
+      (n) =>
+        (n.targetScope === 'group' && n.groupId === groupId) ||
+        n.studentId === `group:${groupId}` ||
+        ids.has(n.studentId)
+    );
+  }, [notes, groupStudents, groupId]);
 
   const groupParentMessages = useMemo(
     () => messages.filter((m) => m.groupId === groupId),
@@ -621,7 +647,9 @@ export const SupervisorPortal: React.FC = () => {
 
   const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!effectiveNoteStudentId) return;
+    const targetStudentId =
+      noteScope === 'group' ? `group:${groupId}` : effectiveNoteStudentId;
+    if (!targetStudentId) return;
 
     const finalPositive = [...selectedPositiveTraits];
     if (showCustomPositive && customPositiveInput.trim()) {
@@ -677,7 +705,9 @@ export const SupervisorPortal: React.FC = () => {
 
     setNoteError('');
     addPedagogicalNote({
-      studentId: effectiveNoteStudentId,
+      studentId: targetStudentId,
+      targetScope: noteScope,
+      groupId,
       author: supervisorDisplayName,
       content: noteText.trim(),
       positiveTraits: finalPositive,
@@ -819,7 +849,7 @@ export const SupervisorPortal: React.FC = () => {
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-emerald-800 mb-1">
-            مشرف مجموعة {activeGroup.name} · {supervisorDisplayName} · {activeGroup.stageLabel}
+            {getStaffGreeting(supervisorDisplayName)} · مشرف مجموعة {activeGroup.name} · {activeGroup.stageLabel}
           </p>
           <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0b261d]">
             بوابة مشرف مجموعة {activeGroup.name}
@@ -903,6 +933,19 @@ export const SupervisorPortal: React.FC = () => {
           >
             <Sparkles size={16} />
             <span>برامج الطلاب والأسئلة ({groupProgramsCount + groupQuestionsCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('subgroups')}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'subgroups'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <Users size={16} />
+            <span>الفرق الداخلية{groupSubTeams.length > 0 ? ` (${groupSubTeams.length})` : ''}</span>
           </button>
 
           <button
@@ -1572,6 +1615,8 @@ export const SupervisorPortal: React.FC = () => {
             <div className="divide-y divide-[#0b261d]/8">
               {filteredGroupStudents.map((student, index) => {
                 const weekStatus = getStudentWeekAttendance(attendanceWeek, student.id);
+                const woreUniform = getStudentWeekUniform(attendanceWeek, student.id);
+                const isAbsent = weekStatus === 'absent';
                 const alerts = evaluateStudentAttendanceAlerts(student, weekStatus);
                 const contactRec = getParentContactRecord(student.id, attendanceWeek);
 
@@ -1622,6 +1667,17 @@ export const SupervisorPortal: React.FC = () => {
                             {student.name}
                           </button>
 
+                          {studentSubTeamMap.get(student.id) && (
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-extrabold text-white"
+                              style={{
+                                backgroundColor: studentSubTeamMap.get(student.id)!.accentHex,
+                              }}
+                            >
+                              {studentSubTeamMap.get(student.id)!.name}
+                            </span>
+                          )}
+
                           {alerts.hasConsecutiveAbsenceAlert && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold tabular-nums">
                               <AlertTriangle size={11} />
@@ -1670,6 +1726,28 @@ export const SupervisorPortal: React.FC = () => {
                       {renderAttendanceBtn(student.id, weekStatus, 'present', 'حاضر (+١٥)', UserCheck)}
                       {renderAttendanceBtn(student.id, weekStatus, 'late', 'متأخر (+١٠)', Clock)}
                       {renderAttendanceBtn(student.id, weekStatus, 'absent', 'غائب (-٥)', UserMinus)}
+                      <button
+                        type="button"
+                        disabled={isAbsent}
+                        onClick={() => setStudentWeekUniform(attendanceWeek, student.id, !woreUniform)}
+                        title={
+                          isAbsent
+                            ? 'لا يمكن احتساب الزي لطالب غائب'
+                            : woreUniform
+                            ? 'إلغاء احتساب الزي (-١٠ نقاط)'
+                            : 'احتساب لبس الزي (+١٠ نقاط)'
+                        }
+                        className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                          isAbsent
+                            ? 'bg-slate-200/70 text-slate-400 border border-slate-300/60 cursor-not-allowed'
+                            : woreUniform
+                            ? 'bg-sky-700 text-white shadow-sm cursor-pointer'
+                            : 'bg-white/55 text-sky-900 border border-sky-600/25 hover:bg-sky-50 cursor-pointer'
+                        }`}
+                      >
+                        <Shirt size={14} />
+                        <span>الزي (+١٠)</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => openSinglePoints(student.id)}
@@ -2224,6 +2302,11 @@ export const SupervisorPortal: React.FC = () => {
         <SupervisorProgramsTab groupId={groupId} supervisorName={supervisorDisplayName} />
       )}
 
+      {/* TAB 4.2: Internal Sub-Groups & Direct Team Competition Points */}
+      {activeTab === 'subgroups' && (
+        <SupervisorSubGroupsTab groupId={groupId} supervisorName={supervisorDisplayName} />
+      )}
+
       {/* TAB 4.5: Trip Planning & Budget Sheet (إقامة رحلة) */}
       {activeTab === 'trips' && <SupervisorTripsTab groupId={groupId} />}
 
@@ -2365,31 +2448,74 @@ export const SupervisorPortal: React.FC = () => {
                   الملاحظات التربوية وخطط التطوير والعلاج
                 </h2>
                 <p className="text-xs sm:text-sm text-[#4a695c] mt-0.5">
-                  اختر الطالب وحدّد صفاته الإيجابية (أخضر) أو السلبية (أحمر) ثم دوّن طريقة العلاج أو التطوير
+                  اختر طالبًا أو المجموعة كاملة وحدّد الصفات الإيجابية أو السلبية مع خطة التطوير أو العلاج
                 </p>
               </div>
               <MessageSquarePlus size={20} className="text-emerald-700 shrink-0" />
             </div>
 
             <form onSubmit={handleSaveNote} className="space-y-4">
-              {/* Student Picker */}
-              <div>
-                <label htmlFor="note-student-select" className="block text-xs font-bold text-[#375549] mb-1.5">
-                  اختر الطالب
-                </label>
-                <select
-                  id="note-student-select"
-                  value={effectiveNoteStudentId}
-                  onChange={(e) => setNoteStudentId(e.target.value)}
-                  className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b261d]"
-                >
-                  {groupStudents.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.grade})
-                    </option>
-                  ))}
-                </select>
+              {/* Target Scope Toggle: Student vs Whole Group */}
+              <div className="space-y-2">
+                <span className="block text-xs font-bold text-[#375549]">
+                  نطاق الملاحظة التربوية
+                </span>
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/60 border border-white/85">
+                  <button
+                    type="button"
+                    onClick={() => setNoteScope('student')}
+                    className={`min-h-[40px] rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      noteScope === 'student'
+                        ? 'bg-[#0b5d44] text-white shadow-xs'
+                        : 'text-[#28473b] hover:bg-white'
+                    }`}
+                  >
+                    <Users size={14} className="hidden" />
+                    <span>لطالب محدد</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNoteScope('group')}
+                    className={`min-h-[40px] rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      noteScope === 'group'
+                        ? 'bg-[#0b5d44] text-white shadow-xs'
+                        : 'text-[#28473b] hover:bg-white'
+                    }`}
+                  >
+                    <Users size={14} />
+                    <span>للمجموعة كاملة ({activeGroup.name})</span>
+                  </button>
+                </div>
               </div>
+
+              {/* Student Picker (only when scope is student) */}
+              {noteScope === 'student' ? (
+                <div>
+                  <label htmlFor="note-student-select" className="block text-xs font-bold text-[#375549] mb-1.5">
+                    اختر الطالب
+                  </label>
+                  <select
+                    id="note-student-select"
+                    value={effectiveNoteStudentId}
+                    onChange={(e) => setNoteStudentId(e.target.value)}
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b261d]"
+                  >
+                    {groupStudents.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.grade})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="rounded-xl bg-emerald-600/10 border border-emerald-700/20 px-3.5 py-2.5 text-xs font-bold text-emerald-950 flex items-center gap-2">
+                  <Users size={15} className="text-emerald-800 shrink-0" />
+                  <span>
+                    ستُحفظ هذه الملاحظة (سلبية أو إيجابية) على مجموعة {activeGroup.name} كاملة دون
+                    إدراجها في ملف طالب منفرد.
+                  </span>
+                </div>
+              )}
 
               {/* 5 Positive Traits (Emerald Green) + غير ذلك */}
               <div className="rounded-2xl bg-emerald-600/6 border border-emerald-700/20 p-4 space-y-2.5">
@@ -2650,15 +2776,30 @@ export const SupervisorPortal: React.FC = () => {
                       return Array.from(map.values());
                     })();
 
+                    const isGroupNote =
+                      n.targetScope === 'group' || n.studentId.startsWith('group:');
+
                     return (
                       <div
                         key={n.id}
-                        className="rounded-2xl bg-white/70 border border-white/90 p-4 space-y-2.5 text-xs"
+                        className={`rounded-2xl border p-4 space-y-2.5 text-xs ${
+                          isGroupNote
+                            ? 'bg-emerald-50/85 border-emerald-700/25'
+                            : 'bg-white/70 border-white/90'
+                        }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-extrabold text-sm text-[#0b261d]">
-                            {st?.name ?? 'طالب'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-extrabold text-sm text-[#0b261d]">
+                              {isGroupNote ? `مجموعة ${activeGroup.name}` : st?.name ?? 'طالب'}
+                            </span>
+                            {isGroupNote && (
+                              <span className="px-2 py-0.5 rounded-lg bg-[#0b5d44] text-white text-[10px] font-extrabold inline-flex items-center gap-1">
+                                <Users size={11} />
+                                <span>المجموعة كاملة</span>
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] text-[#5b7569]">
                             {n.author} · {n.dateLabel}
                           </span>

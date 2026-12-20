@@ -10,10 +10,12 @@ import {
   HelpCircle,
   Image as ImageIcon,
   Layers,
+  PlaySquare,
   Plus,
   Sparkles,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { useGhiras } from '../context/GhirasContext';
@@ -22,8 +24,13 @@ import {
   GroupId,
   GroupProgram,
   GroupProgramItem,
+  GroupProgramTargetMode,
   GroupProgramType,
 } from '../types/ghiras';
+import {
+  getSafeYouTubeEmbedUrl,
+  getSafeYouTubeExternalUrl,
+} from '../utils/mediaEmbeds';
 import { SupervisorProgramQuestionsTab } from './SupervisorProgramQuestionsTab';
 
 interface SupervisorProgramsTabProps {
@@ -53,10 +60,10 @@ const PROGRAM_TYPE_META: Record<
     tone: 'bg-amber-500/15 text-amber-900 border-amber-500/30',
   },
   habits: {
-    label: 'عادات وأوراد يومية',
-    shortDesc: 'قائمة عادات إيمانية وسلوكية يتابع الطالب إنجازها أسبوعياً',
-    icon: Sparkles,
-    tone: 'bg-sky-600/12 text-sky-900 border-sky-600/25',
+    label: 'فيديو يوتيوب وأسئلة',
+    shortDesc: 'مهمة عبارة عن مقطع فيديو يوتيوب يشاهده الطالب ويجيب عن أسئلته لكسب النقاط',
+    icon: PlaySquare,
+    tone: 'bg-rose-500/12 text-rose-900 border-rose-500/25',
   },
   research: {
     label: 'بحث ومبادرة ومشروع',
@@ -77,6 +84,7 @@ interface DraftItem {
   title: string;
   weekNumber: number;
   description: string;
+  youtubeUrl?: string;
   pageAttachmentDataUrl?: string;
   pageAttachmentName?: string;
   readingQuestions: string[];
@@ -129,10 +137,16 @@ function readAndCompressFile(file: File): Promise<string> {
 function createEmptyItem(type: GroupProgramType, index: number): DraftItem {
   return {
     id: `item-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 5)}`,
-    title: type === 'reading' ? `ورد القراءة — الأسبوع ${index}` : '',
+    title:
+      type === 'reading'
+        ? `ورد القراءة — الأسبوع ${index}`
+        : type === 'habits'
+        ? `مشاهدة مقطع فيديو — المهمة ${index}`
+        : '',
     weekNumber: index,
     description: '',
-    readingQuestions: [],
+    youtubeUrl: '',
+    readingQuestions: type === 'habits' ? [''] : [],
     requirePhotoProof: type === 'photo_tasks',
     requireTextResponse: type === 'research',
     points: 15,
@@ -145,6 +159,7 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
 }) => {
   const {
     students,
+    subGroups,
     groupPrograms,
     addGroupProgram,
     appendGroupProgramItem,
@@ -174,10 +189,18 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
     [students, groupId]
   );
 
+  const groupSubTeams = useMemo(
+    () => subGroups.filter((sg) => sg.groupId === groupId),
+    [subGroups, groupId]
+  );
+
   // Builder State
   const [progType, setProgType] = useState<GroupProgramType>('reading');
   const [progTitle, setProgTitle] = useState('');
   const [progDesc, setProgDesc] = useState('');
+  const [targetMode, setTargetMode] = useState<GroupProgramTargetMode>('all');
+  const [targetSubGroupIds, setTargetSubGroupIds] = useState<string[]>([]);
+  const [targetStudentIds, setTargetStudentIds] = useState<string[]>([]);
   const [draftItems, setDraftItems] = useState<DraftItem[]>([
     createEmptyItem('reading', 1),
     createEmptyItem('reading', 2),
@@ -192,6 +215,7 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
   const [appendTitle, setAppendTitle] = useState('');
   const [appendWeek, setAppendWeek] = useState<number>(1);
   const [appendDesc, setAppendDesc] = useState('');
+  const [appendYoutubeUrl, setAppendYoutubeUrl] = useState('');
   const [appendPoints, setAppendPoints] = useState<number>(15);
   const [appendRequirePhoto, setAppendRequirePhoto] = useState(false);
   const [appendRequireText, setAppendRequireText] = useState(false);
@@ -269,28 +293,30 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
       ]);
     } else {
       setProgType('habits');
-      setProgTitle('برنامج العادات والأوراد الأسبوعي');
-      setProgDesc('عادات يومية يسيرة تبني الشخصية وتُحتسب بنقاطها تلقائياً.');
+      setProgTitle('سلسلة مقاطع فيديو تربوية وأسئلة');
+      setProgDesc('شاهد مقطع الفيديو المرفق ثم أجب عن الأسئلة لإتمام المهمة وكسب النقاط.');
       setDraftItems([
         {
-          id: `tpl-h-1-${Date.now()}`,
-          title: 'المحافظة على أذكار الصباح والمساء ٥ أيام',
+          id: `tpl-v-1-${Date.now()}`,
+          title: 'المقطع الأول: قيمة الصدق وأثرها في الحياة',
           weekNumber: 1,
-          description: 'استمر على الأذكار صباحاً ومساءً طوال الأسبوع.',
-          readingQuestions: [],
+          description: 'شاهد المقطع بتركيز ثم أجب عن الأسئلة التالية.',
+          youtubeUrl: '',
+          readingQuestions: ['ما أبرز موقف أو فائدة أعجبتك في المقطع؟'],
           requirePhotoProof: false,
           requireTextResponse: false,
-          points: 15,
+          points: 20,
         },
         {
-          id: `tpl-h-2-${Date.now()}`,
-          title: 'بر الوالدين ومساعدة الأسرة يومياً',
-          weekNumber: 1,
-          description: 'مبادرة مساعدة يومية في المنزل بابتسامة.',
-          readingQuestions: [],
+          id: `tpl-v-2-${Date.now()}`,
+          title: 'المقطع الثاني: مهارة التعاون وروح الفريق',
+          weekNumber: 2,
+          description: 'شاهد المقطع وأجب عن السؤالين للتأكيد.',
+          youtubeUrl: '',
+          readingQuestions: ['كيف يمكنك تطبيق ما شاهدته مع مجموعتك؟'],
           requirePhotoProof: false,
           requireTextResponse: false,
-          points: 15,
+          points: 20,
         },
       ]);
     }
@@ -313,6 +339,25 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
     }
   };
 
+  const getTargetedStudents = (prog: GroupProgram) => {
+    const mode = prog.targetMode ?? 'all';
+    if (mode === 'students') {
+      const idSet = new Set(prog.targetStudentIds ?? []);
+      return groupStudents.filter((s) => idSet.has(s.id));
+    }
+    if (mode === 'subgroups') {
+      const teamSet = new Set(prog.targetSubGroupIds ?? []);
+      const studentSet = new Set<string>();
+      groupSubTeams.forEach((sg) => {
+        if (teamSet.has(sg.id)) {
+          sg.studentIds.forEach((sid) => studentSet.add(sid));
+        }
+      });
+      return groupStudents.filter((s) => studentSet.has(s.id));
+    }
+    return groupStudents;
+  };
+
   const handleCreateProgram = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = progTitle.trim();
@@ -321,12 +366,16 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
       .map((it) => ({
         id: it.id,
         title: it.title.trim(),
-        weekNumber: progType === 'reading' ? Math.max(1, it.weekNumber || 1) : it.weekNumber,
+        weekNumber:
+          progType === 'reading' || progType === 'habits'
+            ? Math.max(1, it.weekNumber || 1)
+            : it.weekNumber,
         description: it.description.trim() || undefined,
+        youtubeUrl: progType === 'habits' ? it.youtubeUrl?.trim() || undefined : undefined,
         pageAttachmentDataUrl: it.pageAttachmentDataUrl,
         pageAttachmentName: it.pageAttachmentName,
         readingQuestions:
-          progType === 'reading'
+          progType === 'reading' || progType === 'habits'
             ? it.readingQuestions.map((q) => q.trim()).filter(Boolean)
             : undefined,
         requirePhotoProof: it.requirePhotoProof,
@@ -339,17 +388,32 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
       return;
     }
 
+    if (targetMode === 'subgroups' && targetSubGroupIds.length === 0) {
+      notify('يرجى اختيار مجموعة داخلية واحدة على الأقل لتكليف البرنامج.', 'amber');
+      return;
+    }
+    if (targetMode === 'students' && targetStudentIds.length === 0) {
+      notify('يرجى اختيار طالب واحد على الأقل لتكليف البرنامج.', 'amber');
+      return;
+    }
+
     addGroupProgram({
       groupId,
       title: cleanTitle,
       type: progType,
       description: progDesc.trim() || PROGRAM_TYPE_META[progType].shortDesc,
       createdBy: supervisorName,
+      targetMode,
+      targetSubGroupIds: targetMode === 'subgroups' ? targetSubGroupIds : undefined,
+      targetStudentIds: targetMode === 'students' ? targetStudentIds : undefined,
       items: validItems,
     });
 
     setProgTitle('');
     setProgDesc('');
+    setTargetMode('all');
+    setTargetSubGroupIds([]);
+    setTargetStudentIds([]);
     setDraftItems([createEmptyItem(progType, 1), createEmptyItem(progType, 2)]);
   };
 
@@ -358,14 +422,21 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
       Math.max(0, ...prog.items.map((it) => it.weekNumber ?? 0), prog.items.length) + 1;
     setAppendTargetProgId(prog.id);
     setAppendWeek(nextWeek);
-    setAppendTitle(prog.type === 'reading' ? `ورد القراءة — الأسبوع ${nextWeek}` : '');
+    setAppendTitle(
+      prog.type === 'reading'
+        ? `ورد القراءة — الأسبوع ${nextWeek}`
+        : prog.type === 'habits'
+        ? `مقطع فيديو — المهمة ${nextWeek}`
+        : ''
+    );
     setAppendDesc('');
+    setAppendYoutubeUrl('');
     setAppendPoints(15);
     setAppendRequirePhoto(prog.type === 'photo_tasks');
     setAppendRequireText(prog.type === 'research');
     setAppendAttachmentDataUrl(undefined);
     setAppendAttachmentName(undefined);
-    setAppendReadingQuestions(prog.type === 'reading' ? [''] : []);
+    setAppendReadingQuestions(prog.type === 'reading' || prog.type === 'habits' ? [''] : []);
   };
 
   const handleAttachAppendFile = async (file?: File | null) => {
@@ -389,10 +460,11 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
       title: appendTitle.trim(),
       weekNumber: Math.max(1, Number(appendWeek) || prog.items.length + 1),
       description: appendDesc.trim() || undefined,
+      youtubeUrl: prog.type === 'habits' ? appendYoutubeUrl.trim() || undefined : undefined,
       pageAttachmentDataUrl: appendAttachmentDataUrl,
       pageAttachmentName: appendAttachmentName,
       readingQuestions:
-        prog.type === 'reading'
+        prog.type === 'reading' || prog.type === 'habits'
           ? appendReadingQuestions.map((q) => q.trim()).filter(Boolean)
           : undefined,
       requirePhotoProof: appendRequirePhoto,
@@ -402,22 +474,24 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
     setAppendTargetProgId(null);
     setAppendTitle('');
     setAppendDesc('');
+    setAppendYoutubeUrl('');
     setAppendReadingQuestions([]);
     setAppendAttachmentDataUrl(undefined);
     setAppendAttachmentName(undefined);
   };
 
   const countProgramSubmissions = (prog: GroupProgram) => {
+    const targeted = getTargetedStudents(prog);
     let done = 0;
-    const totalPossible = Math.max(1, groupStudents.length * prog.items.length);
-    groupStudents.forEach((st) => {
+    const totalPossible = Math.max(1, targeted.length * prog.items.length);
+    targeted.forEach((st) => {
       prog.items.forEach((it) => {
         if (programSubmissions[`${st.id}:${prog.id}:${it.id}`]?.completed) {
           done += 1;
         }
       });
     });
-    return { done, totalPossible };
+    return { done, totalPossible, targetedCount: targeted.length };
   };
 
   return (
@@ -486,9 +560,9 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
             <button
               type="button"
               onClick={() => applyQuickTemplate('habits')}
-              className="px-3 py-1.5 rounded-xl bg-sky-600/12 text-sky-900 text-xs font-bold hover:bg-sky-600/20 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-rose-500/12 text-rose-900 text-xs font-bold hover:bg-rose-500/20 cursor-pointer"
             >
-              قالب عادات وأوراد
+              قالب فيديو يوتيوب وأسئلة
             </button>
           </div>
         </div>
@@ -552,6 +626,111 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                 className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-[#0b261d]"
               />
             </div>
+          </div>
+
+          {/* Target Assignment Picker (All / Internal Sub-Groups / Specific Students) */}
+          <div className="rounded-2xl bg-white/60 border border-[#0b261d]/10 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-[#0b261d] inline-flex items-center gap-1.5">
+                <Users size={15} className="text-emerald-700" />
+                <span>تكليف البرنامج لمن؟</span>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'جميع طلاب المجموعة' },
+                    { id: 'subgroups', label: 'مجموعات داخلية محددة' },
+                    { id: 'students', label: 'طلاب محددون' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTargetMode(opt.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      targetMode === opt.id
+                        ? 'bg-[#0b5d44] text-white border-[#0b5d44]'
+                        : 'bg-white text-[#375549] border-[#0b261d]/12 hover:bg-emerald-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {targetMode === 'subgroups' && (
+              <div className="space-y-2">
+                {groupSubTeams.length === 0 ? (
+                  <p className="text-xs text-amber-900 bg-amber-500/12 border border-amber-500/25 rounded-xl px-3 py-2 font-bold">
+                    لم تُنشئ فرقاً داخلية بعد. افتح تبويب «الفرق الداخلية» لإضافة فرق وتوزيع الطلاب عليها.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {groupSubTeams.map((sg) => {
+                      const active = targetSubGroupIds.includes(sg.id);
+                      return (
+                        <button
+                          key={sg.id}
+                          type="button"
+                          onClick={() =>
+                            setTargetSubGroupIds((prev) =>
+                              prev.includes(sg.id)
+                                ? prev.filter((id) => id !== sg.id)
+                                : [...prev, sg.id]
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                            active
+                              ? 'text-white border-transparent shadow-xs'
+                              : 'bg-white text-[#0b261d] border-[#0b261d]/15 hover:bg-white'
+                          }`}
+                          style={active ? { backgroundColor: sg.accentHex } : undefined}
+                        >
+                          {!active && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full"
+                              style={{ backgroundColor: sg.accentHex }}
+                            />
+                          )}
+                          <span>
+                            {sg.name} ({sg.studentIds.length})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {targetMode === 'students' && (
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pt-1">
+                {groupStudents.map((st) => {
+                  const active = targetStudentIds.includes(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() =>
+                        setTargetStudentIds((prev) =>
+                          prev.includes(st.id)
+                            ? prev.filter((id) => id !== st.id)
+                            : [...prev, st.id]
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#0b5d44] text-white border-[#0b5d44]'
+                          : 'bg-white text-[#28473b] border-[#0b261d]/12 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {st.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2.5">
@@ -732,13 +911,55 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Reading Wird Questions (for reading programs) */}
-                  {progType === 'reading' && (
+                  {/* YouTube Video URL Input & Live Preview (for video quiz tasks) */}
+                  {progType === 'habits' && (
+                    <div className="rounded-xl bg-rose-500/6 border border-rose-500/20 p-3 space-y-2">
+                      <label className="block text-[11px] font-extrabold text-rose-950">
+                        رابط مقطع فيديو يوتيوب (YouTube)
+                      </label>
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={it.youtubeUrl || ''}
+                        onChange={(e) =>
+                          setDraftItems((prev) =>
+                            prev.map((x) =>
+                              x.id === it.id ? { ...x, youtubeUrl: e.target.value } : x
+                            )
+                          )
+                        }
+                        placeholder="https://www.youtube.com/watch?v=..."
+                        className="w-full glass-input rounded-lg px-3 py-2 text-xs text-[#0b261d] text-left"
+                      />
+                      {(() => {
+                        const embedUrl = getSafeYouTubeEmbedUrl(it.youtubeUrl);
+                        if (!embedUrl) return null;
+                        return (
+                          <div className="aspect-video max-w-md rounded-xl overflow-hidden border border-rose-500/25 bg-black/5">
+                            <iframe
+                              src={embedUrl}
+                              title={`معاينة فيديو ${idx + 1}`}
+                              className="w-full h-full"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {/* Reading Wird or YouTube Video Questions */}
+                  {(progType === 'reading' || progType === 'habits') && (
                     <div className="rounded-xl bg-emerald-600/6 border border-emerald-700/18 p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-extrabold text-emerald-900 inline-flex items-center gap-1">
                           <HelpCircle size={13} />
-                          <span>أسئلة على ورد القراءة (اختياري — يجيب عنها الطالب)</span>
+                          <span>
+                            {progType === 'habits'
+                              ? 'أسئلة على مقطع الفيديو (يجيب عنها الطالب لإتمام المهمة)'
+                              : 'أسئلة على ورد القراءة (اختياري — يجيب عنها الطالب)'}
+                          </span>
                         </span>
                         <button
                           type="button"
@@ -778,7 +999,11 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                                     )
                                   )
                                 }
-                                placeholder={`السؤال ${qIdx + 1} على ورد القراءة...`}
+                                placeholder={
+                                  progType === 'habits'
+                                    ? `السؤال ${qIdx + 1} على مقطع الفيديو...`
+                                    : `السؤال ${qIdx + 1} على ورد القراءة...`
+                                }
                                 className="flex-1 glass-input rounded-lg px-2.5 py-1.5 text-xs text-[#0b261d]"
                               />
                               <button
@@ -847,9 +1072,18 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
             {myPrograms.map((prog) => {
               const meta = PROGRAM_TYPE_META[prog.type];
               const Icon = meta.icon;
-              const { done, totalPossible } = countProgramSubmissions(prog);
+              const { done, totalPossible, targetedCount } = countProgramSubmissions(prog);
               const pct = Math.round((done / totalPossible) * 100);
               const isExpanded = expandedProgramId === prog.id;
+              const targetLabel =
+                prog.targetMode === 'subgroups'
+                  ? `فرق داخلية: ${(prog.targetSubGroupIds ?? [])
+                      .map((id) => groupSubTeams.find((sg) => sg.id === id)?.name)
+                      .filter(Boolean)
+                      .join('، ') || 'محددة'}`
+                  : prog.targetMode === 'students'
+                  ? `مكلّف لـ ${targetedCount} ${targetedCount === 1 ? 'طالب' : 'طلاب'}`
+                  : 'جميع طلاب المجموعة';
 
               return (
                 <article
@@ -864,6 +1098,10 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                         >
                           <Icon size={12} />
                           {meta.label}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-700/10 border border-emerald-700/20 text-[11px] font-bold text-emerald-900 inline-flex items-center gap-1">
+                          <Users size={11} />
+                          {targetLabel}
                         </span>
                         <span className="text-[11px] text-[#567165]">
                           {prog.items.length} خطوات · أُضيف {prog.createdAt}
@@ -936,9 +1174,20 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                         <span className="text-emerald-800 font-extrabold tabular-nums">
                           +{it.points}
                         </span>
+                        {it.youtubeUrl && getSafeYouTubeExternalUrl(it.youtubeUrl) && (
+                          <a
+                            href={getSafeYouTubeExternalUrl(it.youtubeUrl)!}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="فتح مقطع اليوتيوب"
+                            className="inline-flex items-center text-rose-700 hover:text-rose-800"
+                          >
+                            <PlaySquare size={13} />
+                          </a>
+                        )}
                         {it.readingQuestions && it.readingQuestions.length > 0 && (
                           <span
-                            title={`يحتوي ${it.readingQuestions.length} أسئلة على الورد`}
+                            title={`يحتوي ${it.readingQuestions.length} أسئلة`}
                             className="inline-flex items-center gap-0.5 text-emerald-700 font-bold"
                           >
                             <HelpCircle size={12} />
@@ -1074,11 +1323,29 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                         </label>
                       </div>
 
-                      {prog.type === 'reading' && (
+                      {prog.type === 'habits' && (
+                        <div className="rounded-xl bg-rose-500/8 border border-rose-500/20 p-3 space-y-1.5">
+                          <label className="block text-[11px] font-extrabold text-rose-950">
+                            رابط مقطع فيديو يوتيوب (YouTube)
+                          </label>
+                          <input
+                            type="url"
+                            dir="ltr"
+                            value={appendYoutubeUrl}
+                            onChange={(e) => setAppendYoutubeUrl(e.target.value)}
+                            placeholder="https://www.youtube.com/watch?v=..."
+                            className="w-full glass-input rounded-lg px-3 py-1.5 text-xs text-[#0b261d] text-left"
+                          />
+                        </div>
+                      )}
+
+                      {(prog.type === 'reading' || prog.type === 'habits') && (
                         <div className="rounded-xl bg-white/75 border border-emerald-700/18 p-3 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-extrabold text-emerald-900">
-                              أسئلة على ورد القراءة (اختياري)
+                              {prog.type === 'habits'
+                                ? 'أسئلة على مقطع الفيديو'
+                                : 'أسئلة على ورد القراءة (اختياري)'}
                             </span>
                             <button
                               type="button"
@@ -1099,7 +1366,11 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                                     prev.map((oldQ, i) => (i === qIdx ? e.target.value : oldQ))
                                   )
                                 }
-                                placeholder={`السؤال ${qIdx + 1} على ورد القراءة...`}
+                                placeholder={
+                                  prog.type === 'habits'
+                                    ? `السؤال ${qIdx + 1} على مقطع الفيديو...`
+                                    : `السؤال ${qIdx + 1} على ورد القراءة...`
+                                }
                                 className="flex-1 glass-input rounded-lg px-2.5 py-1.5 text-xs text-[#0b261d]"
                               />
                               <button
@@ -1144,7 +1415,7 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
                         توثيقات طلاب مجموعة {groupName}
                       </h5>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[380px] overflow-y-auto pl-1">
-                        {groupStudents.map((st) => {
+                        {getTargetedStudents(prog).map((st) => {
                           const completedItems = prog.items.filter(
                             (it) => programSubmissions[`${st.id}:${prog.id}:${it.id}`]?.completed
                           );

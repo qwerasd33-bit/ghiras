@@ -17,6 +17,7 @@ import {
   COMMITTEE_MEMBERS,
   FINANCE_MEMBERS,
   GROUPS,
+  MEDIA_MEMBERS,
   OFFICIAL_LOGOS,
   PORTAL_ACCESS_PINS,
   SUPPORT_MEMBERS,
@@ -32,7 +33,8 @@ type VerifiedStaffTarget =
   | { kind: 'supervisor'; group: GroupInfo }
   | { kind: 'committee' }
   | { kind: 'finance' }
-  | { kind: 'support' };
+  | { kind: 'support' }
+  | { kind: 'media' };
 
 export const EntryGateway: React.FC = () => {
   const { students, loginSession } = useGhiras();
@@ -139,6 +141,11 @@ export const EntryGateway: React.FC = () => {
 
     if (clean === PORTAL_ACCESS_PINS.support) {
       setVerifiedStaff({ kind: 'support' });
+      return;
+    }
+
+    if (clean === PORTAL_ACCESS_PINS.media) {
+      setVerifiedStaff({ kind: 'media' });
       return;
     }
 
@@ -547,6 +554,34 @@ export const EntryGateway: React.FC = () => {
                       <ArrowLeft size={15} className="text-emerald-700 shrink-0" />
                     </button>
                   ))}
+
+                {verifiedStaff.kind === 'media' &&
+                  MEDIA_MEMBERS.map((member) => (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() =>
+                        loginSession({
+                          role: 'media',
+                          displayName: member.name,
+                        })
+                      }
+                      className="w-full p-3.5 rounded-2xl bg-white/75 border border-white/90 hover:bg-white hover:border-emerald-500/40 text-right flex items-center justify-between gap-3 transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-700/12 text-emerald-800 flex items-center justify-center">
+                          <UserCheck size={17} />
+                        </div>
+                        <div>
+                          <span className="font-bold text-sm text-[#0b261d] block">
+                            {member.name}
+                          </span>
+                          <span className="text-[11px] text-[#4a695c]">{member.role}</span>
+                        </div>
+                      </div>
+                      <ArrowLeft size={15} className="text-emerald-700 shrink-0" />
+                    </button>
+                  ))}
               </div>
             </div>
           )}
@@ -586,6 +621,7 @@ export const EntryGateway: React.FC = () => {
                       { label: 'لجنة الفعاليات', pin: PORTAL_ACCESS_PINS.committee },
                       { label: 'المسؤول المالي', pin: PORTAL_ACCESS_PINS.finance },
                       { label: 'الخدمات المساندة', pin: PORTAL_ACCESS_PINS.support },
+                      { label: 'المسؤول الإعلامي', pin: PORTAL_ACCESS_PINS.media },
                     ].map((item) => (
                       <button
                         key={item.pin}
@@ -666,6 +702,8 @@ export const EntryGateway: React.FC = () => {
                   ? 'bg-pink-600/10 hover:bg-pink-600 text-pink-700 hover:text-white border-pink-600/20'
                   : item.id === 'snapchat'
                   ? 'bg-amber-400/20 hover:bg-amber-400 text-amber-950 border-amber-500/35'
+                  : item.id === 'whatsapp'
+                  ? 'bg-[#25D366]/14 hover:bg-[#25D366] text-[#128C4A] hover:text-white border-[#25D366]/35'
                   : 'bg-emerald-600/10 hover:bg-[#0b5d44] text-emerald-800 hover:text-white border-emerald-700/20';
 
               return (
@@ -690,6 +728,11 @@ export const EntryGateway: React.FC = () => {
                   {item.id === 'snapchat' && (
                     <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
                       <path d="M12.206.793c.99 0 4.347.276 5.93 3.821.529 1.193.403 3.219.299 4.847l-.003.06c-.012.18-.022.345-.03.51.075.045.203.09.401.09.3-.016.659-.12 1.033-.301.165-.088.344-.104.464-.104.182 0 .359.029.509.09.45.149.734.479.734.838.015.449-.39.839-1.213 1.168-.089.029-.209.075-.344.119-.45.135-1.139.36-1.333.81-.09.224-.061.524.12.868l.015.015c.06.136 1.526 3.475 4.791 4.014.255.044.435.27.42.509 0 .075-.015.149-.045.225-.24.569-1.273.988-3.146 1.271-.059.091-.12.375-.164.57-.029.179-.074.36-.134.553-.076.271-.27.405-.555.405h-.03c-.135 0-.313-.031-.538-.074-.36-.075-.765-.135-1.273-.135-.3 0-.599.015-.913.074-.6.104-1.123.464-1.723.884-.853.599-1.826 1.288-3.294 1.288-.06 0-.119-.015-.18-.015h-.149c-1.468 0-2.427-.675-3.279-1.288-.599-.42-1.107-.779-1.707-.884-.314-.045-.629-.074-.928-.074-.54 0-.958.089-1.272.149-.211.043-.391.074-.54.074-.374 0-.523-.224-.583-.42-.061-.192-.09-.389-.135-.567-.046-.181-.105-.494-.166-.57-1.918-.222-2.95-.642-3.189-1.226-.031-.063-.052-.15-.055-.225-.015-.243.165-.465.42-.509 3.264-.54 4.73-3.879 4.791-4.02l.016-.029c.18-.345.224-.645.119-.869-.195-.434-.884-.658-1.332-.809-.121-.029-.24-.074-.346-.119-1.107-.435-1.252-.93-1.197-1.273.09-.479.674-.793 1.168-.793.146 0 .27.029.383.074.42.194.789.3 1.104.3.234 0 .384-.06.465-.105l-.046-.569c-.098-1.626-.225-3.651.307-4.837C7.392 1.077 10.739.807 11.727.807l.419-.015h.06z" />
+                    </svg>
+                  )}
+                  {item.id === 'whatsapp' && (
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current shrink-0" aria-hidden="true">
+                      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.82 14.01c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.13.1-1.82-.12-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.19-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.12.58.17.29.74 1.22 1.59 1.98 1.09.97 2.01 1.28 2.3 1.42.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.07.12.07.7-.17 1.38z" />
                     </svg>
                   )}
                   {item.id === 'maps' && (

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { PasswordGameCard } from './PasswordGameCard';
 import { useGhiras } from '../context/GhirasContext';
+import { getStaffGreeting } from '../utils/staffGreeting';
 import { GROUP_MAP } from '../data/seedData';
 import {
   getSupervisorDaysSinceJoin,
@@ -69,7 +70,11 @@ export const SupervisorPersonalHome: React.FC<SupervisorPersonalHomeProps> = ({
     let streakBroken = false;
 
     for (let w = activeWeek; w >= 1; w--) {
-      const status = supervisorAttendance[`${w}:${resolvedSupId}`] ?? 'present';
+      const status = supervisorAttendance[`${w}:${resolvedSupId}`];
+      if (!status) {
+        if (attended > 0 || streak > 0) streakBroken = true;
+        continue;
+      }
       if (status === 'present' || status === 'late') {
         attended += 1;
         if (!streakBroken) streak += 1;
@@ -124,10 +129,10 @@ export const SupervisorPersonalHome: React.FC<SupervisorPersonalHomeProps> = ({
                 <span>صفحتك الشخصية · مشرف مجموعة {group.name}</span>
               </p>
               <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                حيّاك الله يا {supervisorName}
+                {getStaffGreeting(supervisorName)}
               </h2>
               <p className="text-xs sm:text-sm text-emerald-100/90 mt-1">
-                شكراً لبذلك وأثرك المستمر في غراس — إليك ملخص مسيرتك ومختارات الأسبوع {activeWeek}
+                {supervisorName} · شكراً لبذلك وأثرك المستمر في غراس — إليك ملخص مسيرتك ومختارات الأسبوع {activeWeek}
               </p>
             </div>
             <span className="text-xs font-extrabold px-3.5 py-1.5 rounded-xl bg-white/15 border border-white/25 text-amber-100 w-fit shrink-0">
