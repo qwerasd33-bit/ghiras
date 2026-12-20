@@ -3,40 +3,28 @@ import {
   AlertTriangle,
   BrainCircuit,
   CheckCircle2,
+  Clock,
   Copy,
   Lightbulb,
-  Loader2,
   Printer,
   Sparkles,
   Trash2,
   UserCheck,
 } from 'lucide-react';
 import { useGhiras } from '../context/GhirasContext';
-import { GROUPS } from '../data/seedData';
-import { AIWeeklyReportData, AIWeeklyReportRecord } from '../types/ghiras';
-import { evaluateStudentAttendanceAlerts } from '../utils/studentAlerts';
+import { AIWeeklyReportRecord } from '../types/ghiras';
 
 export const AdminAIReportTab: React.FC = () => {
   const {
     activeWeek,
     semesterWeeks,
-    students,
-    weeklyAttendance,
-    notes,
-    purchaseRequests,
-    designRequests,
-    programEvaluations,
-    supervisorActivityLogs,
-    invoices,
     aiWeeklyReports,
-    saveAIWeeklyReport,
     deleteAIWeeklyReport,
     notify,
   } = useGhiras();
 
   const [selectedWeek, setSelectedWeek] = useState<number>(activeWeek);
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [viewingId, setViewingId] = useState<string | null>(aiWeeklyReports[0]?.id ?? null);
 
   const activeRecord: AIWeeklyReportRecord | null = useMemo(() => {
@@ -46,80 +34,11 @@ export const AdminAIReportTab: React.FC = () => {
     return aiWeeklyReports[0] ?? null;
   }, [aiWeeklyReports, viewingId]);
 
-  const buildSnapshot = (week: number) => {
-    const groupSummaries = GROUPS.map((g) => {
-      const gStudents = students.filter((s) => s.groupId === g.id);
-      let present = 0;
-      let late = 0;
-      let absent = 0;
-      let alerts = 0;
-      gStudents.forEach((s) => {
-        const st = weeklyAttendance[`${week}:${s.id}`];
-        if (st === 'present') present += 1;
-        else if (st === 'late') late += 1;
-        else if (st === 'absent') absent += 1;
-        if (evaluateStudentAttendanceAlerts(s, st).hasConsecutiveAbsenceAlert) alerts += 1;
-      });
-      return {
-        group: g.name,
-        totalStudents: gStudents.length,
-        present,
-        late,
-        absent,
-        consecutiveAbsenceAlerts: alerts,
-        avgPoints:
-          gStudents.length > 0
-            ? Math.round(gStudents.reduce((a, b) => a + b.points, 0) / gStudents.length)
-            : 0,
-      };
-    });
-
-    const supActivityMap = new Map<string, number>();
-    supervisorActivityLogs.forEach((log) => {
-      supActivityMap.set(log.supervisorName, (supActivityMap.get(log.supervisorName) ?? 0) + 1);
-    });
-
-    return {
-      weekNumber: week,
-      totalStudents: students.length,
-      groups: groupSummaries,
-      totalNotes: notes.length,
-      referredToConsultant: notes.filter((n) => n.referredToConsultant).length,
-      pendingPurchases: purchaseRequests.filter((p) => p.status === 'pending').length,
-      pendingDesigns: designRequests.filter((d) => d.status === 'pending').length,
-      pendingInvoices: invoices.filter((i) => i.status === 'pending').length,
-      evaluationsCount: programEvaluations.filter((e) => e.weekNumber === week).length,
-      supervisorActionsTotal: supervisorActivityLogs.length,
-      topActiveSupervisors: Array.from(supActivityMap.entries())
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 6)
-        .map(([name, actions]) => ({ name, actions })),
-    };
-  };
-
-  const handleGenerate = async () => {
-    setGenerating(true);
-    setError('');
-    try {
-      const snapshot = buildSnapshot(selectedWeek);
-      const res = await fetch('/api/ai/weekly-report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ weekNumber: selectedWeek, snapshot }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error || 'تعذّر توليد التقرير الأسبوعي الذكي.');
-        return;
-      }
-      const report = data.report as AIWeeklyReportData;
-      const saved = saveAIWeeklyReport(selectedWeek, report);
-      setViewingId(saved.id);
-    } catch {
-      setError('تعذّر الاتصال بخدمة التقرير الذكي على الخادم.');
-    } finally {
-      setGenerating(false);
-    }
+  const handleGenerate = () => {
+    setNotice(
+      'الربط البرمجي بالذكاء الاصطناعي متوقف حالياً (واجهة عرض فقط). يمكن تفعيل التوليد التلقائي لاحقاً عند الحاجة.'
+    );
+    notify('الربط البرمجي بالتقرير الذكي متوقف حالياً — واجهة عرض فقط.', 'amber');
   };
 
   const handleCopy = (rec: AIWeeklyReportRecord) => {
@@ -150,15 +69,15 @@ export const AdminAIReportTab: React.FC = () => {
     <div className="space-y-6">
       <div className="glass-panel rounded-[26px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-800 bg-emerald-500/12 px-3 py-1 rounded-full">
-            <BrainCircuit size={14} />
-            <span>تحليل ذكي فعلي عبر الخادم</span>
+          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-900 bg-amber-500/15 px-3 py-1 rounded-full">
+            <Clock size={14} />
+            <span>واجهة عرض جاهزة للتفعيل لاحقاً</span>
           </div>
           <h2 className="font-display font-extrabold text-xl text-[#0b261d]">
             التقرير الأسبوعي بالذكاء الاصطناعي
           </h2>
           <p className="text-xs text-[#4a695c]">
-            يجمع أرقام الحضور، الغياب المتكرر، الفواتير، الطلبات، وتفاعل المشرفين ويولّد تقريراً تنفيذياً محفوظاً بالأرشيف.
+            تم إيقاف الربط البرمجي مؤقتاً مع إبقاء الواجهة والأرشيف جاهزين للعمل عند تفعيل الخدمة لاحقاً.
           </p>
         </div>
 
@@ -177,18 +96,17 @@ export const AdminAIReportTab: React.FC = () => {
           <button
             type="button"
             onClick={handleGenerate}
-            disabled={generating}
-            className="px-4 py-2.5 rounded-xl bg-[#0b5d44] hover:bg-[#084c37] text-white text-xs font-extrabold flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-60"
+            className="px-4 py-2.5 rounded-xl bg-[#0b5d44] hover:bg-[#084c37] text-white text-xs font-extrabold flex items-center gap-2 cursor-pointer shadow-sm"
           >
-            {generating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-            <span>{generating ? 'جارٍ التحليل...' : 'توليد وحفظ التقرير'}</span>
+            <Sparkles size={15} />
+            <span>توليد وحفظ التقرير</span>
           </button>
         </div>
       </div>
 
-      {error && (
+      {notice && (
         <div className="rounded-2xl bg-amber-50 border border-amber-300/70 p-4 text-xs font-bold text-amber-950 leading-relaxed">
-          {error}
+          {notice}
         </div>
       )}
 

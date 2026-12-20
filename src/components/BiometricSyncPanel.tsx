@@ -1,22 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
   Fingerprint,
   Link2,
   RefreshCw,
-  ServerCrash,
-  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { useGhiras } from '../context/GhirasContext';
 import { GROUPS } from '../data/seedData';
 import { BiometricSyncLogItem } from '../types/ghiras';
-
-interface ZkStatus {
-  configured: boolean;
-  hasWebhookSecret?: boolean;
-  deviceHost?: string | null;
-  bufferedLogs?: number;
-}
 
 export const BiometricSyncPanel: React.FC = () => {
   const {
@@ -28,12 +21,10 @@ export const BiometricSyncPanel: React.FC = () => {
     notify,
   } = useGhiras();
 
-  const [status, setStatus] = useState<ZkStatus | null>(null);
-  const [logs, setLogs] = useState<BiometricSyncLogItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [logs] = useState<BiometricSyncLogItem[]>([]);
+  const [infoMessage, setInfoMessage] = useState('');
 
-  // Quick mapping inputs
+  // Local visual mapping inputs (no external API calls)
   const [newBioId, setNewBioId] = useState('');
   const [newTargetKey, setNewTargetKey] = useState('');
 
@@ -56,53 +47,18 @@ export const BiometricSyncPanel: React.FC = () => {
     [allTargets]
   );
 
-  const loadStatusAndLogs = async () => {
-    setError('');
-    try {
-      const [sRes, lRes] = await Promise.all([
-        fetch('/api/zkteco/status'),
-        fetch('/api/zkteco/logs'),
-      ]);
-      if (sRes.ok) {
-        setStatus((await sRes.json()) as ZkStatus);
-      }
-      if (lRes.ok) {
-        const data = (await lRes.json()) as { logs?: BiometricSyncLogItem[] };
-        setLogs(Array.isArray(data.logs) ? data.logs : []);
-      }
-    } catch {
-      setError('تعذّر الاتصال بجسر البصمة على الخادم.');
-    }
-  };
-
-  useEffect(() => {
-    loadStatusAndLogs();
-  }, []);
-
-  const handleSync = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/zkteco/sync', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error || 'تعذّرت مزامنة جهاز البصمة.');
-      } else {
-        notify(`تمت مزامنة ${data.synced ?? 0} حركة بصمة من الجهاز.`);
-        await loadStatusAndLogs();
-      }
-    } catch {
-      setError('تعذّر الاتصال بخادم المزامنة.');
-    } finally {
-      setLoading(false);
-    }
+  const handlePreviewSync = () => {
+    setInfoMessage(
+      'الربط البرمجي بجهاز البصمة متوقف حالياً (واجهة عرض فقط). سيتم تفعيل المزامنة التلقائية لاحقاً عند الحاجة.'
+    );
+    notify('الربط البرمجي بجهاز البصمة متوقف حالياً — واجهة عرض فقط.', 'amber');
   };
 
   const handleAddMapping = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newBioId.trim() || !newTargetKey) return;
     setBiometricMapping(newBioId.trim(), newTargetKey);
-    notify('تم ربط رقم البصمة بالحساب بنجاح.');
+    notify('تم حفظ ربط رقم البصمة محلياً (جاهز للتفعيل مستقبلاً).');
     setNewBioId('');
     setNewTargetKey('');
   };
@@ -111,24 +67,27 @@ export const BiometricSyncPanel: React.FC = () => {
     <div className="space-y-5">
       <div className="glass-panel rounded-[26px] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-amber-900 bg-amber-500/15 px-3 py-1 rounded-full">
+            <Clock size={12} />
+            <span>واجهة عرض جاهزة للتفعيل لاحقاً</span>
+          </div>
           <h2 className="font-display font-extrabold text-xl text-[#0b261d] flex items-center gap-2">
             <Fingerprint size={20} className="text-emerald-700" />
-            <span>ربط جهاز البصمة (ZKTeco API)</span>
+            <span>جهاز البصمة</span>
           </h2>
           <p className="text-xs text-[#4a695c]">
-            مزامنة مباشرة عبر الخادم دون كشف أي مفاتيح أو كلمات مرور في المتصفح.
+            تم إيقاف الربط البرمجي مؤقتاً مع إبقاء الواجهة جاهزة للتجهيز أو التفعيل في أي وقت لاحق.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleSync}
-            disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-[#0b5d44] hover:bg-[#084c37] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            onClick={handlePreviewSync}
+            className="px-4 py-2.5 rounded-xl bg-[#0b5d44] hover:bg-[#084c37] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            <span>{loading ? 'جارٍ السحب...' : 'مزامنة من الجهاز الآن'}</span>
+            <RefreshCw size={14} />
+            <span>مزامنة من الجهاز الآن</span>
           </button>
           <button
             type="button"
@@ -142,30 +101,20 @@ export const BiometricSyncPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Connection Status Card */}
+      {/* Status Summary Cards (Visual Only) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="glass-panel rounded-2xl p-4 flex items-center gap-3">
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-              status?.configured
-                ? 'bg-emerald-500/15 text-emerald-700'
-                : 'bg-amber-500/15 text-amber-700'
-            }`}
-          >
-            {status?.configured ? <Wifi size={18} /> : <ServerCrash size={18} />}
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-amber-500/15 text-amber-700">
+            <WifiOff size={18} />
           </div>
           <div>
-            <p className="text-[11px] font-bold text-[#4a695c]">حالة اتصال API</p>
-            <p className="font-extrabold text-sm text-[#0b261d]">
-              {status?.configured ? 'مهيأ ومتصل عبر الخادم' : 'بانتظار تهيئة ZKTECO_BASE_URL'}
-            </p>
+            <p className="text-[11px] font-bold text-[#4a695c]">حالة الربط البرمجي</p>
+            <p className="font-extrabold text-sm text-[#0b261d]">متوقف مؤقتاً (عرض فقط)</p>
           </div>
         </div>
         <div className="glass-panel rounded-2xl p-4">
-          <p className="text-[11px] font-bold text-[#4a695c]">استقبال Webhook</p>
-          <p className="font-extrabold text-sm text-[#0b261d] mt-0.5">
-            {status?.hasWebhookSecret ? 'مفعّل ومؤمّن بسر تحقق' : 'غير مفعّل بعد'}
-          </p>
+          <p className="text-[11px] font-bold text-[#4a695c]">الاستقبال المباشر</p>
+          <p className="font-extrabold text-sm text-[#0b261d] mt-0.5">مؤجّل لحين التفعيل</p>
         </div>
         <div className="glass-panel rounded-2xl p-4">
           <p className="text-[11px] font-bold text-[#4a695c]">الحركات المستلمة</p>
@@ -175,29 +124,17 @@ export const BiometricSyncPanel: React.FC = () => {
         </div>
       </div>
 
-      {!status?.configured && (
-        <div className="rounded-2xl bg-amber-50/90 border border-amber-300/60 p-4 text-xs text-amber-950 leading-relaxed">
-          <p className="font-extrabold mb-1">خطوة الربط الفني على الخادم (للمشرف التقني):</p>
-          <p>
-            اضبط المتغيرات البيئية <code className="font-mono bg-white/70 px-1 rounded">ZKTECO_BASE_URL</code>{' '}
-            و<code className="font-mono bg-white/70 px-1 rounded">ZKTECO_API_TOKEN</code>{' '}
-            (أو <code className="font-mono bg-white/70 px-1 rounded">ZKTECO_WEBHOOK_SECRET</code> للاستقبال المباشر)
-            داخل إعدادات الخادم — لن يتم طلب أي مفاتيح سرية داخل واجهة المتصفح.
-          </p>
+      {infoMessage && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-300/70 px-4 py-3 text-xs font-bold text-amber-950">
+          {infoMessage}
         </div>
       )}
 
-      {error && (
-        <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-bold text-rose-800">
-          {error}
-        </div>
-      )}
-
-      {/* ID Mapping Section */}
+      {/* ID Mapping Section (Saved locally only) */}
       <div className="glass-panel rounded-[26px] p-5 space-y-4">
         <h3 className="font-display font-extrabold text-base text-[#0b261d] flex items-center gap-2">
           <Link2 size={16} className="text-emerald-700" />
-          <span>ربط أرقام البصمة بالطلاب والمشرفين</span>
+          <span>تجهيز أرقام البصمة للطلاب والمشرفين</span>
         </h3>
         <form onSubmit={handleAddMapping} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
@@ -256,49 +193,30 @@ export const BiometricSyncPanel: React.FC = () => {
         )}
       </div>
 
-      {/* Punch Logs */}
+      {/* Punch Logs Preview Table */}
       <div className="glass-panel rounded-[26px] p-5 space-y-3">
         <h3 className="font-display font-extrabold text-base text-[#0b261d]">
-          أحدث حركات البصمة المستلمة
+          سجل حركات البصمة
         </h3>
-        {logs.length === 0 ? (
-          <p className="text-xs text-[#567165] py-4 text-center">
-            لا توجد حركات بصمة مسجّلة حتى الآن — اضغط «مزامنة من الجهاز الآن» بعد تهيئة الاتصال.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead>
-                <tr className="border-b border-[#0b261d]/10 text-[#375549]">
-                  <th className="py-2 px-3 font-extrabold">رقم البصمة</th>
-                  <th className="py-2 px-3 font-extrabold">الحساب المرتبط</th>
-                  <th className="py-2 px-3 font-extrabold">الوقت</th>
-                  <th className="py-2 px-3 font-extrabold">الجهاز</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#0b261d]/6">
-                {logs.map((log) => (
-                  <tr key={log.id}>
-                    <td className="py-2 px-3 font-extrabold tabular-nums" dir="ltr">
-                      {log.biometricId}
-                    </td>
-                    <td className="py-2 px-3 font-bold text-[#0b261d]">
-                      {biometricIdMap[log.biometricId]
-                        ? targetLabelByKey.get(biometricIdMap[log.biometricId])
-                        : 'غير مربوط بعد'}
-                    </td>
-                    <td className="py-2 px-3 text-[#4a695c] tabular-nums" dir="ltr">
-                      {log.timestamp}
-                    </td>
-                    <td className="py-2 px-3 text-[#4a695c]">
-                      {log.deviceSn || (log.source === 'webhook' ? 'Webhook' : 'ZKTeco')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-xs">
+            <thead>
+              <tr className="border-b border-[#0b261d]/10 text-[#375549]">
+                <th className="py-2 px-3 font-extrabold">رقم البصمة</th>
+                <th className="py-2 px-3 font-extrabold">الحساب المرتبط</th>
+                <th className="py-2 px-3 font-extrabold">الوقت</th>
+                <th className="py-2 px-3 font-extrabold">الجهاز</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td colSpan={4} className="py-6 text-center text-[#567165]">
+                  لا توجد حركات بصمة حالياً — الربط المباشر مع الجهاز متوقف مؤقتاً.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

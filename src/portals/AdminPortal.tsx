@@ -2272,7 +2272,7 @@ export const AdminPortal: React.FC = () => {
           <div className="pt-2 border-t glass-divider">
             <h2 className="font-display font-extrabold text-xl text-[#0b261d] mb-4 flex items-center gap-2">
               <Fingerprint size={20} className="text-emerald-700" />
-              <span>ربط جهاز البصمة (ZKTeco API)</span>
+              <span>جهاز البصمة (واجهة عرض)</span>
             </h2>
             <BiometricSyncPanel />
           </div>

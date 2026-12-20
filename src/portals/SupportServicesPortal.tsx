@@ -431,7 +431,7 @@ export const SupportServicesPortal: React.FC = () => {
         {(
           [
             { id: 'supervisors_attendance', label: 'تحضير المشرفين واللجان والإدارة', icon: UserCheck },
-            { id: 'biometric', label: 'البصمة ZKTeco', icon: Fingerprint },
+            { id: 'biometric', label: 'البصمة', icon: Fingerprint },
             { id: 'purchases', label: `المشتريات (${purchaseRequests.length})`, icon: ShoppingBag },
             { id: 'warehouse', label: `المستودع (${warehouseItems.length})`, icon: Package },
             { id: 'designs', label: `طلبات التصاميم (${designRequests.length})`, icon: Palette },
