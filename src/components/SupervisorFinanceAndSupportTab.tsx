@@ -24,6 +24,7 @@ import {
   InvoiceItemLine,
 } from '../types/ghiras';
 import { buildWhatsAppUrl } from '../utils/studentAlerts';
+import { evaluateRequestCutoff } from '../utils/requestCutoff';
 import {
   decodeZatcaTlv,
   scanReceiptImageForZatcaQr,
@@ -861,6 +862,16 @@ export const SupervisorFinanceAndSupportTab: React.FC<SupervisorFinanceAndSuppor
           </div>
 
           <form onSubmit={handleSubmitSupportRequest} className="space-y-3 text-xs">
+            {(() => {
+              const cutoff = evaluateRequestCutoff();
+              if (!cutoff.isAfterWednesday) return null;
+              return (
+                <div className="rounded-2xl bg-amber-50/95 border border-amber-400/50 p-3 flex items-start gap-2 text-amber-950 leading-relaxed">
+                  <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-700" />
+                  <span className="font-bold">{cutoff.noticeTitle} — {cutoff.noticeBody}</span>
+                </div>
+              );
+            })()}
             {requestKind === 'purchase' ? (
               <>
                 <div className="space-y-1">

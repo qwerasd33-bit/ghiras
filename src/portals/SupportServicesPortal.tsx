@@ -5,8 +5,10 @@ import {
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  Fingerprint,
   Loader2,
   MessageCircle,
+  Package,
   Palette,
   PlaySquare,
   QrCode,
@@ -19,9 +21,15 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { BiometricSyncPanel } from '../components/BiometricSyncPanel';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
+import {
+  analyzePurchaseAgainstWarehouse,
+  WarehousePanel,
+} from '../components/WarehousePanel';
 import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
 import { useGhiras } from '../context/GhirasContext';
+import { getDeliveryWindowLabel } from '../utils/requestCutoff';
 import { getStaffGreeting } from '../utils/staffGreeting';
 import {
   ALL_STAFF_ROSTER,
@@ -47,6 +55,8 @@ import {
 type SupportTab =
   | 'supervisors_attendance'
   | 'purchases'
+  | 'warehouse'
+  | 'biometric'
   | 'designs'
   | 'invoices'
   | 'weekly_media'
@@ -83,6 +93,8 @@ export const SupportServicesPortal: React.FC = () => {
     setActiveWeek,
     purchaseRequests,
     updatePurchaseStatus,
+    warehouseItems,
+    fulfillPurchaseFromWarehouse,
     designRequests,
     updateDesignStatus,
     invoices,
@@ -419,12 +431,14 @@ export const SupportServicesPortal: React.FC = () => {
         {(
           [
             { id: 'supervisors_attendance', label: 'تحضير المشرفين واللجان والإدارة', icon: UserCheck },
+            { id: 'biometric', label: 'البصمة ZKTeco', icon: Fingerprint },
             { id: 'purchases', label: `المشتريات (${purchaseRequests.length})`, icon: ShoppingBag },
+            { id: 'warehouse', label: `المستودع (${warehouseItems.length})`, icon: Package },
             { id: 'designs', label: `طلبات التصاميم (${designRequests.length})`, icon: Palette },
             { id: 'invoices', label: `رفع فاتورة (${invoices.length})`, icon: Receipt },
             { id: 'weekly_media', label: 'ميديا الأسبوع', icon: PlaySquare },
             { id: 'students_attendance', label: 'التحضير العام للطلاب', icon: ClipboardCheck },
-            { id: 'calendar', label: 'الروزنامة الفصلية', icon: CalendarDays },
+            { id: 'calendar', label: 'الرزنامة الفصلية', icon: CalendarDays },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -622,6 +636,11 @@ export const SupportServicesPortal: React.FC = () => {
                 groupInfo.supervisors.find((s) => s.name === req.requestedBy) ??
                 groupInfo.supervisors[0];
               const isRejecting = rejectingPurchaseId === req.id;
+              const whMatch = analyzePurchaseAgainstWarehouse(
+                req.itemTitle,
+                req.quantity,
+                warehouseItems
+              );
               const waMessage = [
                 `السلام عليكم ${req.requestedBy}،`,
                 `بخصوص طلب المشتريات لمجموعة ${groupInfo.name}:`,
@@ -654,10 +673,74 @@ export const SupportServicesPortal: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-[#28473b] tabular-nums">
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#28473b] tabular-nums">
                       <span>الكمية: {req.quantity}</span>
                       <span>التكلفة التقديرية: {req.estimatedCost} ر.س</span>
+                      {req.deliveryWindow && (
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                            req.deliveryWindow === 'next_week'
+                              ? 'bg-amber-500/18 text-amber-950'
+                              : 'bg-emerald-600/12 text-emerald-900'
+                          }`}
+                        >
+                          {getDeliveryWindowLabel(req.deliveryWindow)}
+                        </span>
+                      )}
                     </div>
+
+                    {/* Automatic Warehouse Match Verdict */}
+                    {req.fulfilledFromWarehouse ? (
+                      <div className="rounded-xl bg-emerald-600/12 border border-emerald-700/25 px-3 py-2 text-[11px] font-extrabold text-emerald-950 flex items-center gap-1.5">
+                        <Package size={14} className="text-emerald-700 shrink-0" />
+                        <span>تم صرف الطلب من المستودع مباشرة دون شراء جديد</span>
+                      </div>
+                    ) : req.status !== 'delivered' && req.status !== 'rejected' ? (
+                      <div
+                        className={`rounded-xl px-3 py-2 text-[11px] font-bold border flex flex-wrap items-center justify-between gap-2 ${
+                          whMatch.status === 'available'
+                            ? 'bg-emerald-600/10 border-emerald-700/25 text-emerald-950'
+                            : whMatch.status === 'low'
+                            ? 'bg-amber-500/12 border-amber-600/25 text-amber-950'
+                            : 'bg-slate-500/8 border-slate-500/20 text-[#375549]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Package size={13} />
+                          {whMatch.status === 'available' && whMatch.matchedItem && (
+                            <>
+                              متوفر بالمستودع: {whMatch.matchedItem.name} (الرصيد:{' '}
+                              <span className="tabular-nums">{whMatch.matchedItem.quantity}</span>{' '}
+                              {whMatch.matchedItem.unit})
+                            </>
+                          )}
+                          {whMatch.status === 'low' && whMatch.matchedItem && (
+                            <>
+                              كمية منخفضة بالمستودع: {whMatch.matchedItem.name} (متوفر{' '}
+                              <span className="tabular-nums">{whMatch.matchedItem.quantity}</span> فقط)
+                            </>
+                          )}
+                          {whMatch.status === 'missing' && (
+                            <>غير متوفر بالمستودع — يُحال للشراء</>
+                          )}
+                        </span>
+                        {whMatch.status === 'available' && whMatch.matchedItem && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              fulfillPurchaseFromWarehouse(
+                                req.id,
+                                whMatch.matchedItem!.id,
+                                req.quantity
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-[#0b5d44] text-white text-[11px] font-extrabold hover:bg-[#084c37] cursor-pointer"
+                          >
+                            صرف من المستودع
+                          </button>
+                        )}
+                      </div>
+                    ) : null}
 
                     {req.notes && (
                       <p className="text-xs text-[#4a695c] leading-relaxed">{req.notes}</p>
@@ -847,6 +930,17 @@ export const SupportServicesPortal: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#28473b]">
                       <span>النوع: {req.designType}</span>
                       <span>المقاس: {req.dimensions}</span>
+                      {req.deliveryWindow && (
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                            req.deliveryWindow === 'next_week'
+                              ? 'bg-amber-500/18 text-amber-950'
+                              : 'bg-emerald-600/12 text-emerald-900'
+                          }`}
+                        >
+                          {getDeliveryWindowLabel(req.deliveryWindow)}
+                        </span>
+                      )}
                     </div>
 
                     <p className="text-xs text-[#4a695c] leading-relaxed">{req.details}</p>
@@ -1267,11 +1361,17 @@ export const SupportServicesPortal: React.FC = () => {
         </section>
       )}
 
+      {/* TAB: Warehouse Management (المستودع) */}
+      {activeTab === 'warehouse' && <WarehousePanel />}
+
+      {/* TAB: Biometric Attendance ZKTeco API Bridge */}
+      {activeTab === 'biometric' && <BiometricSyncPanel />}
+
       {/* Live ZATCA QR Camera Modal */}
       {/* TAB: Weekly Meeting Media (يوتيوب وإنستغرام الأسبوعي) */}
       {activeTab === 'weekly_media' && <WeeklyMediaManager />}
 
-      {/* TAB 6: Full-Semester Calendar (الروزنامة الفصلية) */}
+      {/* TAB 6: Full-Semester Calendar (الرزنامة الفصلية) */}
       {activeTab === 'calendar' && <SemesterCalendarView viewerAudience="committees" />}
 
       {isLiveQrOpen && (

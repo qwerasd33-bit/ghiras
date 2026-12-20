@@ -7,6 +7,8 @@ import {
   GroupInfo,
   GroupMemory,
   GroupTripPlan,
+  MeetingChecklistItem,
+  MotivationalProgramConfig,
   ParentMessage,
   PedagogicalNote,
   PointCriterion,
@@ -27,6 +29,7 @@ import {
   TripCostTemplate,
   TripDayDef,
   TripTimeSlot,
+  WarehouseItem,
 } from '../types/ghiras';
 import { buildAll147Students } from './studentsRoster';
 
@@ -41,6 +44,7 @@ export const PORTAL_ACCESS_PINS = {
   finance: '6666',
   support: '8888',
   media: '3030',
+  consultant: '4040',
 };
 
 export const ADMIN_MEMBERS = [
@@ -68,6 +72,27 @@ export const SUPPORT_MEMBERS = [
 export const MEDIA_MEMBERS = [
   { id: 'media-1', name: 'المسؤول الإعلامي', role: 'إدارة التصاميم والمقاطع الأسبوعية' },
 ];
+
+export const CONSULTANT_MEMBERS = [
+  { id: 'cons-1', name: 'المستشار التربوي', role: 'التوجيه والإرشاد التربوي' },
+];
+
+export const EDUCATIONAL_VALUE_DROPDOWN_OPTIONS = [
+  'الصدق',
+  'الأمانة',
+  'التعاون',
+  'بر الوالدين',
+  'حفظ اللسان',
+  'الاحترام والتقدير',
+  'الهمّة والمبادرة',
+  'الانضباط والمسؤولية',
+  'الأخوة والإيثار',
+  'الشجاعة الأدبية',
+  'الإتقان',
+  'الصبر والحلم',
+  'الشكر والقناعة',
+  'غير ذلك',
+] as const;
 
 export const SUPPORT_FINANCE_PHONE = '055 777 8899';
 export const DESIGNER_PHONE = '055 888 9900';
@@ -1865,7 +1890,7 @@ export const INITIAL_TRIP_PLANS: GroupTripPlan[] = [
   },
 ];
 
-/* === Full-Semester Calendar (الروزنامة الفصلية — بالتقويم الهجري) === */
+/* === Full-Semester Calendar (الرزنامة الفصلية — بالتقويم الهجري) === */
 export const INITIAL_SEMESTER_CALENDAR_CONFIG: SemesterCalendarConfig = {
   semesterTitle: 'الفصل الدراسي الثاني ١٤٤٨هـ',
   startDate: '2027-01-01',
@@ -2090,4 +2115,104 @@ export const INITIAL_PROGRAM_QUESTIONS: ProgramQuestion[] = [
     createdBy: 'مشرف مجموعة سمو',
     createdAt: 'الأسبوع ١',
   },
+];
+
+/* === Initial Warehouse Inventory (المستودع) === */
+export const INITIAL_WAREHOUSE_ITEMS: WarehouseItem[] = [
+  {
+    id: 'wh-1',
+    name: 'أوراق طباعة A4',
+    category: 'أدوات قرطاسية وأنشطة',
+    quantity: 12,
+    minThreshold: 5,
+    unit: 'رزمة',
+    location: 'المخزن الرئيسي — رف أ١',
+    notes: 'للطباعة وأوراق العمل الأسبوعية',
+    updatedAt: 'محدّث الآن',
+  },
+  {
+    id: 'wh-2',
+    name: 'أقلام سبورة وملونة',
+    category: 'أدوات قرطاسية وأنشطة',
+    quantity: 4,
+    minThreshold: 6,
+    unit: 'علبة',
+    location: 'المخزن الرئيسي — رف أ٢',
+    notes: 'تحتاج إعادة تموين قريباً',
+    updatedAt: 'محدّث الآن',
+  },
+  {
+    id: 'wh-3',
+    name: 'كرات قدم رياضية',
+    category: 'مستلزمات رياضية',
+    quantity: 8,
+    minThreshold: 3,
+    unit: 'كرة',
+    location: 'غرفة الأنشطة الرياضية',
+    updatedAt: 'محدّث الآن',
+  },
+  {
+    id: 'wh-4',
+    name: 'أقماع تدريب وتنافس',
+    category: 'مستلزمات رياضية',
+    quantity: 40,
+    minThreshold: 15,
+    unit: 'قمع',
+    location: 'غرفة الأنشطة الرياضية',
+    updatedAt: 'محدّث الآن',
+  },
+  {
+    id: 'wh-5',
+    name: 'عبوات مياه صحية',
+    category: 'ضيافة وتغذية',
+    quantity: 18,
+    minThreshold: 10,
+    unit: 'كرتون',
+    location: 'مستودع الضيافة',
+    updatedAt: 'محدّث الآن',
+  },
+  {
+    id: 'wh-6',
+    name: 'هدايا وجوائز تشجيعية',
+    category: 'جوائز وهدايا',
+    quantity: 3,
+    minThreshold: 10,
+    unit: 'طقم',
+    location: 'خزانة الإدارة — الدور الأول',
+    notes: 'الرصيد منخفض ويُفضّل التعزيز قبل الحفل القادم',
+    updatedAt: 'محدّث الآن',
+  },
+  {
+    id: 'wh-7',
+    name: 'بطاقات تميّز وشهادات مطبوعة',
+    category: 'مطبوعات وتصاميم',
+    quantity: 120,
+    minThreshold: 40,
+    unit: 'بطاقة',
+    location: 'المخزن الرئيسي — رف ب١',
+    updatedAt: 'محدّث الآن',
+  },
+];
+
+/* === Default Motivational Program (البرنامج التحفيزي لمشرفي المجموعات) === */
+export const INITIAL_MOTIVATIONAL_PROGRAM: MotivationalProgramConfig = {
+  enabled: true,
+  title: 'تحدي التميّز الإشرافي لهذا الفصل',
+  description:
+    'أفضل مجموعة تحقيقاً لانضباط التحضير وتفعيل النقاط القيمية وإغلاق خطط التطوير التربوية وتوثيق التواصل مع أولياء الأمور.',
+  target: 'تحضير 100% + تفعيل 3 برامج طلابية + إغلاق خطط التطوير',
+  reward: 'درع التميّز + قسيمة تقديرية لكل مشرفي المجموعة الفائزة',
+  badgeLabel: 'البرنامج التحفيزي',
+  visibleGroupIds: ['qabas1', 'qabas2', 'majd1', 'majd2', 'basel1', 'basel2', 'sumuw', 'tamayuz'],
+  updatedBy: 'أ. عبدالله الداود',
+  updatedAt: 'بداية الفصل',
+};
+
+/* === Default Recurring Meeting Checklist (قائمة مهام اللقاء المتكررة) === */
+export const DEFAULT_MEETING_CHECKLIST: MeetingChecklistItem[] = [
+  { id: 'chk-1', label: 'تحضير الطلاب وتسجيل الزي في بداية اللقاء', isDefault: true },
+  { id: 'chk-2', label: 'مراجعة الجدول الأسبوعي وتجهيز أدوات الفقرة', isDefault: true },
+  { id: 'chk-3', label: 'رصد نقاط التفاعل والمنافسة قبل نهاية اللقاء', isDefault: true },
+  { id: 'chk-4', label: 'اعتماد بطاقة الشراكة الأسبوعية لإرسالها لولي الأمر', isDefault: true },
+  { id: 'chk-5', label: 'تدوين الملاحظات التربوية الهامة أو الإحالة للمستشار', isDefault: true },
 ];

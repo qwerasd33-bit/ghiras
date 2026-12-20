@@ -8,6 +8,7 @@ import {
   ATTACHED_IMAGE_TIME_SLOTS,
   buildDefaultSupervisorContactByGroup,
   buildInitialSupervisorAttendance,
+  DEFAULT_MEETING_CHECKLIST,
   DEFAULT_SEMESTER_WEEKS,
   DEFAULT_TIME_SLOTS,
   DEFAULT_TRIP_COST_TEMPLATES,
@@ -22,6 +23,7 @@ import {
   INITIAL_FINANCE_TRANSACTIONS,
   INITIAL_INVOICES,
   INITIAL_MESSAGES,
+  INITIAL_MOTIVATIONAL_PROGRAM,
   INITIAL_NOTES,
   INITIAL_POINT_CRITERIA,
   INITIAL_POINT_LOGS,
@@ -32,15 +34,19 @@ import {
   INITIAL_SEMESTER_CALENDAR_CONFIG,
   INITIAL_STUDENTS,
   INITIAL_TRIP_PLANS,
+  INITIAL_WAREHOUSE_ITEMS,
   MAX_COMPETITIONS_PER_SLOT,
   QABAS_MAJD_GROUP_IDS,
 } from '../data/seedData';
 import {
+  AIWeeklyReportData,
+  AIWeeklyReportRecord,
   AnnouncementMessage,
   AnnouncementRecipient,
   AttendanceStatus,
   AuthSession,
   BadgeId,
+  BiometricSyncLogItem,
   CommitteeCompetition,
   CompetitionType,
   CreateNewSemesterPayload,
@@ -59,8 +65,10 @@ import {
   GroupTripPlan,
   SubGroupPointLog,
   InvoiceStatus,
+  MeetingChecklistItem,
   MeetingMinutes,
   MeetingOwnerId,
+  MotivationalProgramConfig,
   ParentContactRecord,
   ParentMessage,
   PedagogicalNote,
@@ -89,6 +97,8 @@ import {
   Student,
   StudentProgramSubmission,
   StudentSocialProfile,
+  SupervisorActionType,
+  SupervisorActivityLog,
   SupervisorAttendanceMap,
   SupervisorInvoice,
   TimeSlotDef,
@@ -96,11 +106,13 @@ import {
   TraitPlanItem,
   TripCostTemplate,
   ValueCategory,
+  WarehouseItem,
   WeeklyAttendanceMap,
   WeeklyMediaSummary,
   WeeklyPartnershipCard,
   WeeklyUniformMap,
 } from '../types/ghiras';
+import { evaluateRequestCutoff } from '../utils/requestCutoff';
 import { STUDENT_UNIFORM_POINTS } from '../utils/financeRules';
 import {
   getDailySeerahQuestion,
@@ -166,6 +178,13 @@ interface PersistedState {
   parentFamilyActivityDone: Record<string, boolean>;
   subGroups: GroupSubTeam[];
   subGroupPointLogs: SubGroupPointLog[];
+  warehouseItems: WarehouseItem[];
+  motivationalProgram: MotivationalProgramConfig;
+  meetingChecklistItems: MeetingChecklistItem[];
+  meetingChecklistDone: Record<string, boolean>;
+  supervisorActivityLogs: SupervisorActivityLog[];
+  aiWeeklyReports: AIWeeklyReportRecord[];
+  biometricIdMap: Record<string, string>;
 }
 
 interface AwardPointsPayload {
@@ -188,6 +207,7 @@ interface AddNotePayload {
   negativeTraits?: string[];
   traitPlans?: TraitPlanItem[];
   treatmentPlan?: string;
+  referredToConsultant?: boolean;
 }
 
 interface AddStudentPayload {
@@ -352,6 +372,9 @@ interface GhirasContextValue {
     prepQualityRating: number;
     executionRating: number;
     notes: string;
+    visibleToTarget?: boolean;
+    targetKind?: 'group' | 'committee';
+    targetLabel?: string;
   }) => void;
 
   // Parent Contacted Status (تم التواصل من الإدارة)
@@ -455,7 +478,7 @@ interface GhirasContextValue {
   updateTripCostTemplate: (templateId: string, patch: Partial<Omit<TripCostTemplate, 'id'>>) => void;
   deleteTripCostTemplate: (templateId: string) => void;
 
-  // Full-Semester Calendar (الروزنامة الفصلية)
+  // Full-Semester Calendar (الرزنامة الفصلية)
   calendarConfig: SemesterCalendarConfig;
   calendarEvents: SemesterCalendarEvent[];
   updateCalendarConfig: (patch: Partial<SemesterCalendarConfig>) => void;
@@ -545,6 +568,59 @@ interface GhirasContextValue {
   ) => void;
   parentFamilyActivityDone: Record<string, boolean>;
   toggleParentFamilyActivity: (studentId: string, weekNumber: number) => void;
+
+  // Educational Consultant (المستشار التربوي) & Parent Absence Replies
+  referNoteToConsultant: (noteId: string) => void;
+  updateConsultantNote: (
+    noteId: string,
+    patch: {
+      content?: string;
+      consultantViewpoint?: string;
+      consultantStatus?: 'open' | 'follow_up' | 'resolved';
+    }
+  ) => void;
+  updateParentAbsenceReply: (studentId: string, weekNumber: number, replyNote: string) => void;
+
+  // Evaluation Visibility Toggle
+  toggleEvaluationVisibility: (evalId: string) => void;
+
+  // Motivational Program (البرنامج التحفيزي)
+  motivationalProgram: MotivationalProgramConfig;
+  updateMotivationalProgram: (patch: Partial<MotivationalProgramConfig>) => void;
+
+  // Recurring Supervisor Meeting Checklist (قائمة مهام اللقاء المتكررة)
+  meetingChecklistItems: MeetingChecklistItem[];
+  meetingChecklistDone: Record<string, boolean>;
+  addMeetingChecklistItem: (label: string) => void;
+  deleteMeetingChecklistItem: (itemId: string) => void;
+  toggleMeetingChecklistItem: (itemId: string, supervisorKey: string, weekNumber?: number) => void;
+
+  // Supervisor Activity Analytics
+  supervisorActivityLogs: SupervisorActivityLog[];
+  trackSupervisorActivity: (
+    actionType: SupervisorActionType,
+    summary: string,
+    supervisorNameOverride?: string,
+    groupIdOverride?: GroupId
+  ) => void;
+
+  // Warehouse Inventory & Purchase Fulfillment
+  warehouseItems: WarehouseItem[];
+  addWarehouseItem: (payload: Omit<WarehouseItem, 'id' | 'updatedAt'>) => void;
+  updateWarehouseItem: (id: string, patch: Partial<Omit<WarehouseItem, 'id'>>) => void;
+  adjustWarehouseQty: (id: string, delta: number) => void;
+  deleteWarehouseItem: (id: string) => void;
+  fulfillPurchaseFromWarehouse: (requestId: string, warehouseItemId: string, qty: number) => void;
+
+  // AI Weekly Reports History
+  aiWeeklyReports: AIWeeklyReportRecord[];
+  saveAIWeeklyReport: (weekNumber: number, report: AIWeeklyReportData) => AIWeeklyReportRecord;
+  deleteAIWeeklyReport: (id: string) => void;
+
+  // ZKTeco Biometric Mapping
+  biometricIdMap: Record<string, string>;
+  setBiometricMapping: (biometricId: string, targetKey: string | null) => void;
+  applyBiometricPunches: (punches: BiometricSyncLogItem[], weekNumber?: number) => number;
 }
 
 const GhirasContext = createContext<GhirasContextValue | null>(null);
@@ -720,6 +796,13 @@ function getDefaultPersistedState(): PersistedState {
     parentFamilyActivityDone: {},
     subGroups: [],
     subGroupPointLogs: [],
+    warehouseItems: INITIAL_WAREHOUSE_ITEMS,
+    motivationalProgram: INITIAL_MOTIVATIONAL_PROGRAM,
+    meetingChecklistItems: DEFAULT_MEETING_CHECKLIST,
+    meetingChecklistDone: {},
+    supervisorActivityLogs: [],
+    aiWeeklyReports: [],
+    biometricIdMap: {},
   };
 }
 
@@ -881,6 +964,29 @@ function loadInitialState(): PersistedState {
           subGroupPointLogs: Array.isArray(parsed.subGroupPointLogs)
             ? parsed.subGroupPointLogs
             : [],
+          warehouseItems:
+            Array.isArray(parsed.warehouseItems) && parsed.warehouseItems.length > 0
+              ? parsed.warehouseItems
+              : defaults.warehouseItems,
+          motivationalProgram: parsed.motivationalProgram
+            ? { ...defaults.motivationalProgram, ...parsed.motivationalProgram }
+            : defaults.motivationalProgram,
+          meetingChecklistItems:
+            Array.isArray(parsed.meetingChecklistItems) && parsed.meetingChecklistItems.length > 0
+              ? parsed.meetingChecklistItems
+              : defaults.meetingChecklistItems,
+          meetingChecklistDone:
+            parsed.meetingChecklistDone && typeof parsed.meetingChecklistDone === 'object'
+              ? parsed.meetingChecklistDone
+              : {},
+          supervisorActivityLogs: Array.isArray(parsed.supervisorActivityLogs)
+            ? parsed.supervisorActivityLogs
+            : [],
+          aiWeeklyReports: Array.isArray(parsed.aiWeeklyReports) ? parsed.aiWeeklyReports : [],
+          biometricIdMap:
+            parsed.biometricIdMap && typeof parsed.biometricIdMap === 'object'
+              ? parsed.biometricIdMap
+              : {},
         };
       }
     }
@@ -1030,6 +1136,27 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [subGroupPointLogs, setSubGroupPointLogs] = useState<SubGroupPointLog[]>(
     initial.subGroupPointLogs ?? []
   );
+  const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>(
+    initial.warehouseItems ?? INITIAL_WAREHOUSE_ITEMS
+  );
+  const [motivationalProgram, setMotivationalProgram] = useState<MotivationalProgramConfig>(
+    initial.motivationalProgram ?? INITIAL_MOTIVATIONAL_PROGRAM
+  );
+  const [meetingChecklistItems, setMeetingChecklistItems] = useState<MeetingChecklistItem[]>(
+    initial.meetingChecklistItems ?? DEFAULT_MEETING_CHECKLIST
+  );
+  const [meetingChecklistDone, setMeetingChecklistDone] = useState<Record<string, boolean>>(
+    initial.meetingChecklistDone ?? {}
+  );
+  const [supervisorActivityLogs, setSupervisorActivityLogs] = useState<SupervisorActivityLog[]>(
+    initial.supervisorActivityLogs ?? []
+  );
+  const [aiWeeklyReports, setAiWeeklyReports] = useState<AIWeeklyReportRecord[]>(
+    initial.aiWeeklyReports ?? []
+  );
+  const [biometricIdMap, setBiometricIdMap] = useState<Record<string, string>>(
+    initial.biometricIdMap ?? {}
+  );
 
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
@@ -1094,6 +1221,13 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         parentFamilyActivityDone,
         subGroups,
         subGroupPointLogs,
+        warehouseItems,
+        motivationalProgram,
+        meetingChecklistItems,
+        meetingChecklistDone,
+        supervisorActivityLogs,
+        aiWeeklyReports,
+        biometricIdMap,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -1146,6 +1280,13 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     parentFamilyActivityDone,
     subGroups,
     subGroupPointLogs,
+    warehouseItems,
+    motivationalProgram,
+    meetingChecklistItems,
+    meetingChecklistDone,
+    supervisorActivityLogs,
+    aiWeeklyReports,
+    biometricIdMap,
   ]);
 
   const dismissToast = (id: string) => {
@@ -1160,6 +1301,25 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }, 3600);
   };
 
+  const trackSupervisorActivity = (
+    actionType: SupervisorActionType,
+    summary: string,
+    supervisorNameOverride?: string,
+    groupIdOverride?: GroupId
+  ) => {
+    const actor = supervisorNameOverride || session?.displayName;
+    if (!actor) return;
+    const entry: SupervisorActivityLog = {
+      id: `sal-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      supervisorName: actor,
+      groupId: groupIdOverride ?? session?.groupId,
+      actionType,
+      summary,
+      timestamp: new Date().toISOString(),
+    };
+    setSupervisorActivityLogs((prev) => [entry, ...prev].slice(0, 400));
+  };
+
   const loginSession = (next: AuthSession) => {
     setSession(next);
     if (next.studentId) {
@@ -1167,6 +1327,9 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (next.groupId) {
       setActiveSupervisorGroupId(next.groupId);
+    }
+    if (next.role === 'supervisor' || next.role === 'committee') {
+      trackSupervisorActivity('login', 'دخول إلى المنصة', next.displayName, next.groupId);
     }
     notify(`مرحباً بك، ${next.displayName}.`);
   };
@@ -1628,14 +1791,21 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const addPurchaseRequest = (
     payload: Omit<PurchaseRequest, 'id' | 'status' | 'createdAt'>
   ) => {
+    const cutoff = evaluateRequestCutoff();
     const req: PurchaseRequest = {
       ...payload,
       id: `pr-${Date.now()}`,
       status: 'pending',
+      deliveryWindow: payload.deliveryWindow ?? cutoff.deliveryWindow,
       createdAt: 'الآن',
     };
     setPurchaseRequests((prev) => [req, ...prev]);
-    notify(`تم رفع طلب المشتريات "${payload.itemTitle}" إلى إدارة الخدمات المساندة.`);
+    notify(
+      cutoff.isAfterWednesday
+        ? `تم رفع طلب «${payload.itemTitle}» — تنبيه: نظراً لتقديمه بعد الأربعاء سيُنفّذ في الأسبوع القادم.`
+        : `تم رفع طلب المشتريات "${payload.itemTitle}" إلى إدارة الخدمات المساندة.`,
+      cutoff.isAfterWednesday ? 'amber' : 'emerald'
+    );
   };
 
   const updatePurchaseStatus = (
@@ -1713,14 +1883,21 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const addDesignRequest = (payload: Omit<DesignRequest, 'id' | 'status' | 'createdAt'>) => {
+    const cutoff = evaluateRequestCutoff();
     const req: DesignRequest = {
       ...payload,
       id: `dr-${Date.now()}`,
       status: 'pending',
+      deliveryWindow: payload.deliveryWindow ?? cutoff.deliveryWindow,
       createdAt: 'الآن',
     };
     setDesignRequests((prev) => [req, ...prev]);
-    notify(`تم إرسال طلب التصميم "${payload.title}" إلى المسؤول الإعلامي.`);
+    notify(
+      cutoff.isAfterWednesday
+        ? `تم إرسال طلب التصميم «${payload.title}» — تنبيه: بعد الأربعاء سيُنفّذ للأسبوع القادم.`
+        : `تم إرسال طلب التصميم "${payload.title}" إلى المسؤول الإعلامي.`,
+      cutoff.isAfterWednesday ? 'amber' : 'emerald'
+    );
   };
 
   const updateDesignStatus = (id: string, status: DesignStatus) => {
@@ -2163,8 +2340,11 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     prepQualityRating: number;
     executionRating: number;
     notes: string;
+    visibleToTarget?: boolean;
+    targetKind?: 'group' | 'committee';
+    targetLabel?: string;
   }) => {
-    const evaluatorName = session?.displayName || 'مقيّم البرنامج';
+    const evaluatorName = session?.displayName || 'الإدارة';
     setProgramEvaluations((prev) => {
       const existingIdx = prev.findIndex(
         (ev) =>
@@ -2185,6 +2365,14 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         prepQualityRating: Math.max(1, Math.min(5, payload.prepQualityRating)),
         executionRating: Math.max(1, Math.min(5, payload.executionRating)),
         notes: payload.notes.trim(),
+        visibleToTarget:
+          payload.visibleToTarget !== undefined
+            ? payload.visibleToTarget
+            : existingIdx >= 0
+            ? prev[existingIdx].visibleToTarget
+            : false,
+        targetKind: payload.targetKind ?? 'group',
+        targetLabel: payload.targetLabel,
         createdAt: 'الآن',
       };
       if (existingIdx >= 0) {
@@ -2195,6 +2383,23 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return [record, ...prev];
     });
     notify(`تم حفظ تقييم برنامج "${payload.programTitle}" بنجاح.`);
+  };
+
+  const toggleEvaluationVisibility = (evalId: string) => {
+    let nextVisible = false;
+    setProgramEvaluations((prev) =>
+      prev.map((ev) => {
+        if (ev.id !== evalId) return ev;
+        nextVisible = !ev.visibleToTarget;
+        return { ...ev, visibleToTarget: nextVisible };
+      })
+    );
+    notify(
+      nextVisible
+        ? 'تم إظهار التقييم للجهة المعنية (المشرف / اللجنة).'
+        : 'تم إخفاء التقييم وحصره على الإدارة فقط.',
+      nextVisible ? 'emerald' : 'amber'
+    );
   };
 
   const markParentContacted = (studentId: string, weekNumber = activeWeek) => {
@@ -2785,6 +2990,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     negativeTraits,
     traitPlans,
     treatmentPlan,
+    referredToConsultant,
   }: AddNotePayload) => {
     const trimmed = content.trim();
     const cleanedTraitPlans: TraitPlanItem[] = (traitPlans ?? [])
@@ -2824,10 +3030,21 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       traitPlans: cleanedTraitPlans.length > 0 ? cleanedTraitPlans : undefined,
       treatmentPlan: plan || undefined,
       treatmentCompleted: false,
+      referredToConsultant: Boolean(referredToConsultant),
+      referredAt: referredToConsultant ? 'الآن' : undefined,
+      consultantStatus: referredToConsultant ? 'open' : undefined,
     };
     setNotes((prev) => [newNote, ...prev]);
+    if (session?.role === 'supervisor') {
+      trackSupervisorActivity(
+        'note',
+        referredToConsultant ? 'تدوين ملاحظة وإحالتها للمستشار' : 'تدوين ملاحظة تربوية'
+      );
+    }
     notify(
-      targetScope === 'group'
+      referredToConsultant
+        ? 'تم حفظ الملاحظة التربوية وإحالتها مباشرة للمستشار التربوي.'
+        : targetScope === 'group'
         ? 'تم حفظ الملاحظة التربوية وخطط التطوير والعلاج للمجموعة كاملة.'
         : 'تم حفظ الملاحظة التربوية وخطط التطوير والعلاج في سجل الطالب.'
     );
@@ -3066,10 +3283,10 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
-  /* === Full-Semester Calendar Actions (الروزنامة الفصلية — تحرير الإدارة) === */
+  /* === Full-Semester Calendar Actions (الرزنامة الفصلية — تحرير الإدارة) === */
   const updateCalendarConfig = (patch: Partial<SemesterCalendarConfig>) => {
     setCalendarConfigState((prev) => ({ ...prev, ...patch }));
-    notify('تم تحديث إعدادات الروزنامة الفصلية بنجاح.');
+    notify('تم تحديث إعدادات الرزنامة الفصلية بنجاح.');
   };
 
   const toggleCalendarProgramSaturday = (isoDate: string) => {
@@ -3080,7 +3297,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : [...prev.disabledProgramSaturdays, isoDate];
       return { ...prev, disabledProgramSaturdays: nextDisabled };
     });
-    notify('تم تحديث حالة يوم السبت في الروزنامة.');
+    notify('تم تحديث حالة يوم السبت في الرزنامة.');
   };
 
   const addCalendarEvent = (payload: Omit<SemesterCalendarEvent, 'id' | 'createdBy'>) => {
@@ -3099,7 +3316,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCalendarEvents((prev) =>
       [...prev, item].sort((a, b) => a.startDate.localeCompare(b.startDate))
     );
-    notify(`تمت إضافة «${cleanTitle}» إلى الروزنامة الفصلية.`);
+    notify(`تمت إضافة «${cleanTitle}» إلى الرزنامة الفصلية.`);
   };
 
   const updateCalendarEvent = (
@@ -3121,12 +3338,12 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         })
         .sort((a, b) => a.startDate.localeCompare(b.startDate))
     );
-    notify('تم حفظ تعديلات الحدث في الروزنامة الفصلية.');
+    notify('تم حفظ تعديلات الحدث في الرزنامة الفصلية.');
   };
 
   const deleteCalendarEvent = (eventId: string) => {
     setCalendarEvents((prev) => prev.filter((ev) => ev.id !== eventId));
-    notify('تم حذف الحدث من الروزنامة الفصلية.', 'amber');
+    notify('تم حذف الحدث من الرزنامة الفصلية.', 'amber');
   };
 
   /* === Supervisor Program Questions (أسئلة حول البرنامج) === */
@@ -3824,8 +4041,8 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
     notify(
       rule.enabled
-        ? 'تم حفظ الاجتماع الثابت وإضافته إلى الروزنامة بسرّية تامة للمجموعة/اللجنة والإدارة فقط.'
-        : 'تم إيقاف ظهور الاجتماع الثابت في الروزنامة.'
+        ? 'تم حفظ الاجتماع الثابت وإضافته إلى الرزنامة بسرّية تامة للمجموعة/اللجنة والإدارة فقط.'
+        : 'تم إيقاف ظهور الاجتماع الثابت في الرزنامة.'
     );
   };
 
@@ -3835,7 +4052,7 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       delete next[ownerId];
       return next;
     });
-    notify('تمت إزالة الاجتماع الثابت من الروزنامة.', 'amber');
+    notify('تمت إزالة الاجتماع الثابت من الرزنامة.', 'amber');
   };
 
   /* === Daily Student Interactive Challenge & Parent Weekly Family Activity === */
@@ -3891,6 +4108,243 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   };
 
+  /* === Consultant, Parent Replies, Motivational Program, Checklist, Warehouse, AI Reports, Biometric === */
+  const referNoteToConsultant = (noteId: string) => {
+    setNotes((prev) =>
+      prev.map((n) =>
+        n.id === noteId
+          ? {
+              ...n,
+              referredToConsultant: true,
+              referredAt: 'الآن',
+              consultantStatus: n.consultantStatus ?? 'open',
+            }
+          : n
+      )
+    );
+    notify('تمت إحالة الملاحظة التربوية إلى المستشار التربوي بنجاح.');
+  };
+
+  const updateConsultantNote = (
+    noteId: string,
+    patch: {
+      content?: string;
+      consultantViewpoint?: string;
+      consultantStatus?: 'open' | 'follow_up' | 'resolved';
+    }
+  ) => {
+    const actor = session?.displayName || 'المستشار التربوي';
+    setNotes((prev) =>
+      prev.map((n) =>
+        n.id === noteId
+          ? {
+              ...n,
+              ...(patch.content !== undefined ? { content: patch.content } : {}),
+              ...(patch.consultantViewpoint !== undefined
+                ? { consultantViewpoint: patch.consultantViewpoint.trim() }
+                : {}),
+              ...(patch.consultantStatus !== undefined
+                ? { consultantStatus: patch.consultantStatus }
+                : {}),
+              consultantUpdatedBy: actor,
+              consultantUpdatedAt: 'الآن',
+            }
+          : n
+      )
+    );
+    notify('تم حفظ تعديل وتوجيه المستشار التربوي بنجاح.');
+  };
+
+  const updateParentAbsenceReply = (studentId: string, weekNumber: number, replyNote: string) => {
+    const key = `${weekNumber}:${studentId}`;
+    const actor = session?.displayName || 'المشرف';
+    setParentContactedLog((prev) => {
+      const existing = prev[key];
+      return {
+        ...prev,
+        [key]: {
+          studentId,
+          weekNumber,
+          contactedBy: existing?.contactedBy ?? actor,
+          contactedAt: existing?.contactedAt ?? 'الآن',
+          parentReplyNote: replyNote.trim() || undefined,
+          parentReplyUpdatedAt: 'الآن',
+        },
+      };
+    });
+    notify('تم حفظ تعليق ورد ولي الأمر بنجاح.');
+  };
+
+  const updateMotivationalProgram = (patch: Partial<MotivationalProgramConfig>) => {
+    setMotivationalProgram((prev) => ({
+      ...prev,
+      ...patch,
+      updatedBy: session?.displayName || 'الإدارة',
+      updatedAt: 'الآن',
+    }));
+    notify('تم تحديث إعدادات البرنامج التحفيزي بنجاح.');
+  };
+
+  const addMeetingChecklistItem = (label: string) => {
+    const trimmed = label.trim();
+    if (!trimmed) return;
+    setMeetingChecklistItems((prev) => [
+      ...prev,
+      { id: `chk-${Date.now()}`, label: trimmed, isDefault: false },
+    ]);
+    notify('تمت إضافة المهمة إلى قائمة اللقاء المتكررة.');
+  };
+
+  const deleteMeetingChecklistItem = (itemId: string) => {
+    setMeetingChecklistItems((prev) => prev.filter((item) => item.id !== itemId));
+    notify('تم حذف المهمة من قائمة اللقاء المتكررة.', 'amber');
+  };
+
+  const toggleMeetingChecklistItem = (
+    itemId: string,
+    supervisorKey: string,
+    weekNumber = activeWeek
+  ) => {
+    const key = `${weekNumber}:${supervisorKey}:${itemId}`;
+    setMeetingChecklistDone((prev) => {
+      const nextVal = !prev[key];
+      if (nextVal && session?.role === 'supervisor') {
+        trackSupervisorActivity('checklist', 'إنجاز مهمة من قائمة اللقاء المتكررة');
+      }
+      return { ...prev, [key]: nextVal };
+    });
+  };
+
+  const addWarehouseItem = (payload: Omit<WarehouseItem, 'id' | 'updatedAt'>) => {
+    const item: WarehouseItem = {
+      ...payload,
+      id: `wh-${Date.now()}`,
+      name: payload.name.trim(),
+      updatedAt: 'الآن',
+    };
+    setWarehouseItems((prev) => [item, ...prev]);
+    notify(`تمت إضافة «${item.name}» إلى المستودع.`);
+  };
+
+  const updateWarehouseItem = (id: string, patch: Partial<Omit<WarehouseItem, 'id'>>) => {
+    setWarehouseItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch, updatedAt: 'الآن' } : item))
+    );
+    notify('تم تحديث بيانات الصنف في المستودع.');
+  };
+
+  const adjustWarehouseQty = (id: string, delta: number) => {
+    setWarehouseItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, quantity: Math.max(0, item.quantity + delta), updatedAt: 'الآن' }
+          : item
+      )
+    );
+  };
+
+  const deleteWarehouseItem = (id: string) => {
+    setWarehouseItems((prev) => prev.filter((item) => item.id !== id));
+    notify('تم حذف الصنف من المستودع.', 'amber');
+  };
+
+  const fulfillPurchaseFromWarehouse = (
+    requestId: string,
+    warehouseItemId: string,
+    qty: number
+  ) => {
+    const req = purchaseRequests.find((r) => r.id === requestId);
+    const item = warehouseItems.find((w) => w.id === warehouseItemId);
+    if (!req || !item) return;
+    if (item.quantity < qty) {
+      notify('الكمية المتوفرة في المستودع أقل من المطلوب.', 'amber');
+      return;
+    }
+    const reviewer = session?.displayName || 'مسؤول المشتريات';
+    setWarehouseItems((prev) =>
+      prev.map((w) =>
+        w.id === warehouseItemId
+          ? { ...w, quantity: Math.max(0, w.quantity - qty), updatedAt: 'الآن' }
+          : w
+      )
+    );
+    setPurchaseRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: 'delivered',
+              actualCost: 0,
+              fulfilledFromWarehouse: true,
+              reviewedBy: reviewer,
+              reviewNote: `تم الصرف مباشرة من المستودع (${item.name} — ${qty} ${item.unit}).`,
+            }
+          : r
+      )
+    );
+    notify(`تم صرف طلب «${req.itemTitle}» مباشرة من المستودع وخصم ${qty} ${item.unit}.`);
+  };
+
+  const saveAIWeeklyReport = (
+    weekNumber: number,
+    report: AIWeeklyReportData
+  ): AIWeeklyReportRecord => {
+    const rec: AIWeeklyReportRecord = {
+      id: `air-${Date.now()}`,
+      weekNumber,
+      generatedAt: new Date().toISOString(),
+      generatedBy: session?.displayName || 'الإدارة',
+      report,
+    };
+    setAiWeeklyReports((prev) => [rec, ...prev]);
+    notify(`تم توليد وحفظ التقرير الأسبوعي الذكي للأسبوع ${weekNumber}.`);
+    return rec;
+  };
+
+  const deleteAIWeeklyReport = (id: string) => {
+    setAiWeeklyReports((prev) => prev.filter((r) => r.id !== id));
+    notify('تم حذف التقرير من الأرشيف.', 'amber');
+  };
+
+  const setBiometricMapping = (biometricId: string, targetKey: string | null) => {
+    const clean = biometricId.trim();
+    if (!clean) return;
+    setBiometricIdMap((prev) => {
+      const next = { ...prev };
+      if (!targetKey) {
+        delete next[clean];
+      } else {
+        next[clean] = targetKey;
+      }
+      return next;
+    });
+  };
+
+  const applyBiometricPunches = (punches: BiometricSyncLogItem[], weekNumber = activeWeek) => {
+    let applied = 0;
+    const seen = new Set<string>();
+    punches.forEach((punch) => {
+      const targetKey = biometricIdMap[punch.biometricId];
+      if (!targetKey || seen.has(targetKey)) return;
+      seen.add(targetKey);
+      if (targetKey.startsWith('student:')) {
+        const studentId = targetKey.slice('student:'.length);
+        setStudentWeekAttendance(weekNumber, studentId, 'present');
+        applied += 1;
+      } else if (targetKey.startsWith('sup:')) {
+        const supervisorId = targetKey.slice('sup:'.length);
+        setSupervisorAttendance(weekNumber, supervisorId, 'present');
+        applied += 1;
+      }
+    });
+    if (applied > 0) {
+      notify(`تم اعتماد حضور ${applied} من خلال بصمات جهاز ZKTeco للأسبوع ${weekNumber}.`);
+    } else {
+      notify('لا توجد بصمات مربوطة بحسابات مسجّلة بعد لتطبيقها.', 'amber');
+    }
+    return applied;
+  };
+
   const resetDemoData = () => {
     const fresh = getDefaultPersistedState();
     setStudents(fresh.students);
@@ -3936,6 +4390,13 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setRecurringMeetings(fresh.recurringMeetings);
     setDailyChallengeCompleted(fresh.dailyChallengeCompleted);
     setParentFamilyActivityDone(fresh.parentFamilyActivityDone);
+    setWarehouseItems(fresh.warehouseItems);
+    setMotivationalProgram(fresh.motivationalProgram);
+    setMeetingChecklistItems(fresh.meetingChecklistItems);
+    setMeetingChecklistDone(fresh.meetingChecklistDone);
+    setSupervisorActivityLogs(fresh.supervisorActivityLogs);
+    setAiWeeklyReports(fresh.aiWeeklyReports);
+    setBiometricIdMap(fresh.biometricIdMap);
     localStorage.removeItem(STORAGE_KEY);
     notify('تمت إعادة ضبط جميع بيانات غراس إلى الحالة الافتراضية.', 'amber');
   };
@@ -4052,6 +4513,31 @@ export const GhirasProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deleteSubGroup,
         assignStudentToSubGroup,
         awardSubGroupPoints,
+        warehouseItems,
+        addWarehouseItem,
+        updateWarehouseItem,
+        adjustWarehouseQty,
+        deleteWarehouseItem,
+        fulfillPurchaseFromWarehouse,
+        motivationalProgram,
+        updateMotivationalProgram,
+        meetingChecklistItems,
+        meetingChecklistDone,
+        addMeetingChecklistItem,
+        deleteMeetingChecklistItem,
+        toggleMeetingChecklistItem,
+        supervisorActivityLogs,
+        trackSupervisorActivity,
+        aiWeeklyReports,
+        saveAIWeeklyReport,
+        deleteAIWeeklyReport,
+        biometricIdMap,
+        setBiometricMapping,
+        applyBiometricPunches,
+        referNoteToConsultant,
+        updateConsultantNote,
+        updateParentAbsenceReply,
+        toggleEvaluationVisibility,
         approvedSchedules,
         isScheduleApproved,
         toggleScheduleApproval,

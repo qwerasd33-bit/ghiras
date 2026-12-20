@@ -273,7 +273,7 @@ export const FinancePortal: React.FC = () => {
             },
             { id: 'ledger', label: 'السجل المالي والمدخلات', icon: FileSpreadsheet },
             ...(session?.role === 'finance'
-              ? [{ id: 'calendar' as const, label: 'الروزنامة الفصلية', icon: CalendarDays }]
+              ? [{ id: 'calendar' as const, label: 'الرزنامة الفصلية', icon: CalendarDays }]
               : []),
           ] as const
         ).map((tab) => {

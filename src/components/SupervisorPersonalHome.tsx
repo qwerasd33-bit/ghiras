@@ -42,7 +42,14 @@ export const SupervisorPersonalHome: React.FC<SupervisorPersonalHomeProps> = ({
     timeSlots,
     groupPrograms,
     programEvaluations,
+    meetingChecklistItems,
+    meetingChecklistDone,
+    addMeetingChecklistItem,
+    deleteMeetingChecklistItem,
+    toggleMeetingChecklistItem,
   } = useGhiras();
+
+  const [newTaskLabel, setNewTaskLabel] = useState('');
 
   const [articleOpen, setArticleOpen] = useState(false);
 
@@ -184,15 +191,109 @@ export const SupervisorPersonalHome: React.FC<SupervisorPersonalHomeProps> = ({
             <div className="rounded-2xl bg-white/14 backdrop-blur-md border border-white/25 p-4 text-center space-y-1">
               <div className="flex items-center justify-center gap-1.5 text-emerald-100 text-xs font-bold">
                 <CalendarHeart size={15} className="text-amber-200" />
-                <span>أيامك في غراس</span>
+                <span>ساعاتي في غراس</span>
               </div>
               <div className="font-display font-extrabold text-2xl sm:text-3xl tabular-nums">
-                {joinMeta.days}
+                {attendanceStats.attended * 5 + Math.round(programsDeliveredCount * 1.5)}
               </div>
-              <p className="text-[11px] text-emerald-100/85">يوماً من العطاء</p>
+              <p className="text-[11px] text-emerald-100/85">
+                ساعة تطوعية · {joinMeta.days} يوماً منذ انضمامك
+              </p>
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Recurring Per-Meeting Supervisor Checklist */}
+      <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4 border border-emerald-600/20">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b glass-divider">
+          <div>
+            <h3 className="font-display font-extrabold text-base sm:text-lg text-[#0b261d] flex items-center gap-2">
+              <CheckCircle2 size={18} className="text-emerald-700" />
+              <span>قائمة مهام اللقاء المتكررة — الأسبوع {activeWeek}</span>
+            </h3>
+            <p className="text-xs text-[#4a695c]">
+              تتجدد تلقائياً كل لقاء أسبوعي لمساعدتك على إنهاء الأساسيات بسرعة.
+            </p>
+          </div>
+          <span className="text-xs font-extrabold text-emerald-900 bg-emerald-500/12 px-3 py-1 rounded-full tabular-nums shrink-0 w-fit">
+            {
+              meetingChecklistItems.filter(
+                (item) => meetingChecklistDone[`${activeWeek}:${resolvedSupId}:${item.id}`]
+              ).length
+            }{' '}
+            / {meetingChecklistItems.length} منجز
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {meetingChecklistItems.map((item) => {
+            const done = Boolean(
+              meetingChecklistDone[`${activeWeek}:${resolvedSupId}:${item.id}`]
+            );
+            return (
+              <div
+                key={item.id}
+                className={`rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2 transition-all ${
+                  done
+                    ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-950'
+                    : 'bg-white/70 border-white text-[#0b261d]'
+                }`}
+              >
+                <label className="flex items-center gap-2.5 flex-1 cursor-pointer min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={done}
+                    onChange={() =>
+                      toggleMeetingChecklistItem(item.id, resolvedSupId, activeWeek)
+                    }
+                    className="w-4 h-4 accent-[#0b5d44] shrink-0"
+                  />
+                  <span
+                    className={`text-xs sm:text-sm font-bold leading-snug ${
+                      done ? 'line-through opacity-75' : ''
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                </label>
+                {!item.isDefault && (
+                  <button
+                    type="button"
+                    onClick={() => deleteMeetingChecklistItem(item.id)}
+                    className="text-rose-600 text-[11px] font-bold hover:underline cursor-pointer shrink-0"
+                  >
+                    حذف
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newTaskLabel.trim()) return;
+            addMeetingChecklistItem(newTaskLabel);
+            setNewTaskLabel('');
+          }}
+          className="flex items-center gap-2 pt-1"
+        >
+          <input
+            type="text"
+            value={newTaskLabel}
+            onChange={(e) => setNewTaskLabel(e.target.value)}
+            placeholder="أضف مهمة متكررة جديدة لكل لقاء..."
+            className="flex-1 rounded-xl bg-white/85 border border-[#0b261d]/12 px-3.5 py-2 text-xs font-bold text-[#0b261d]"
+          />
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-xl bg-[#0b5d44] hover:bg-[#084c37] text-white text-xs font-extrabold cursor-pointer shrink-0"
+          >
+            إضافة
+          </button>
+        </form>
       </section>
 
       {/* Weekly Educational Article + Weekly Educational Video */}

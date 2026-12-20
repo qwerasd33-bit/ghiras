@@ -40,8 +40,10 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { DesignStudio } from '../components/DesignStudio';
+import { MasterScheduleMatrix } from '../components/MasterScheduleMatrix';
 import { MeetingsManager } from '../components/MeetingsManager';
-import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
+import { MyProgramsTab } from '../components/MyProgramsTab';
 import { ScheduleSlotModal } from '../components/ScheduleSlotModal';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { StudentSocialProfileModal } from '../components/StudentSocialProfileModal';
@@ -71,7 +73,7 @@ import {
   ToolkitItem,
   TraitPlanItem,
 } from '../types/ghiras';
-import { evaluateStudentAttendanceAlerts } from '../utils/studentAlerts';
+import { buildWhatsAppUrl, evaluateStudentAttendanceAlerts } from '../utils/studentAlerts';
 
 const SLOT_STYLE: Record<ProgramSlotType, { label: string; tone: string }> = {
   qimi: { label: 'برنامج قيمي', tone: 'bg-amber-400/22 border-amber-500/40 text-amber-950' },
@@ -132,6 +134,10 @@ export const SupervisorPortal: React.FC = () => {
     programQuestions,
     subGroups,
     tripPlans,
+    motivationalProgram,
+    referNoteToConsultant,
+    updateParentAbsenceReply,
+    sendAnnouncement,
     notify,
   } = useGhiras();
 
@@ -146,20 +152,27 @@ export const SupervisorPortal: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<
     | 'my_home'
-    | 'dashboard'
     | 'attendance'
+    | 'all_points'
+    | 'my_programs'
     | 'schedule'
-    | 'calendar'
-    | 'curriculum'
-    | 'programs'
     | 'subgroups'
-    | 'trips'
+    | 'programs'
+    | 'notes_messages'
+    | 'calendar'
     | 'meetings'
+    | 'trips'
+    | 'curriculum'
     | 'finance_support'
     | 'toolkit'
-    | 'notes_messages'
+    | 'dashboard'
   >('my_home');
   const [studentSearch, setStudentSearch] = useState('');
+  const [pointsSort, setPointsSort] = useState<'desc' | 'asc' | 'name'>('desc');
+  const [pointsQuery, setPointsQuery] = useState('');
+  const [showOtherGroupsSchedule, setShowOtherGroupsSchedule] = useState(false);
+  const [showDesignStudioInSchedule, setShowDesignStudioInSchedule] = useState(false);
+  const [referOnCreate, setReferOnCreate] = useState(false);
 
   // Dedicated Attendance Week Switcher (allows reviewing/editing past weeks clearly)
   const [attendanceWeek, setAttendanceWeek] = useState<number>(activeWeek);
@@ -174,12 +187,8 @@ export const SupervisorPortal: React.FC = () => {
   const [extraGoalStandard, setExtraGoalStandard] = useState('');
   const [extraGoalTitle, setExtraGoalTitle] = useState('');
 
-  // Schedule slot picker modal state & Program evaluation modal state
+  // Schedule slot picker modal state
   const [selectedSlot, setSelectedSlot] = useState<TimeSlotDef | null>(null);
-  const [evalTarget, setEvalTarget] = useState<{
-    slot: TimeSlotDef;
-    entry: ScheduleCellEntry;
-  } | null>(null);
 
   // Confidential Student Details / Photo / PIN / Social Profile modal (NO WhatsApp for Supervisor)
   const [socialStudentId, setSocialStudentId] = useState<string | null>(null);
@@ -689,16 +698,17 @@ export const SupervisorPortal: React.FC = () => {
     ];
 
     if (traitPlans.length === 0) {
-      setNoteError('يرجى اختيار صفة واحدة على الأقل (جيدة أو تحتاج علاجاً) وكتابة خطة التطوير أو العلاج قبل الحفظ.');
+      setNoteError('يرجى اختيار صفة واحدة على الأقل (جيدة أو تحتاج علاجاً) قبل الحفظ.');
       return;
     }
 
-    const missingPlan = traitPlans.find((tp) => !tp.plan.trim());
-    if (missingPlan) {
+    // Negative trait treatment plan is MANDATORY; positive trait activation plan is OPTIONAL
+    const missingNegativePlan = traitPlans.find(
+      (tp) => tp.kind === 'negative' && !tp.plan.trim()
+    );
+    if (missingNegativePlan) {
       setNoteError(
-        `لا يمكن حفظ الملاحظة قبل كتابة ${
-          missingPlan.kind === 'positive' ? 'خطة التطوير' : 'خطة العلاج'
-        } لصفة «${missingPlan.trait}».`
+        `لا يمكن حفظ الملاحظة قبل كتابة خطة التطوير/العلاج الإلزامية للسلبية «${missingNegativePlan.trait}».`
       );
       return;
     }
@@ -713,6 +723,7 @@ export const SupervisorPortal: React.FC = () => {
       positiveTraits: finalPositive,
       negativeTraits: finalNegative,
       traitPlans,
+      referredToConsultant: referOnCreate,
     });
 
     setSelectedPositiveTraits([]);
@@ -723,6 +734,7 @@ export const SupervisorPortal: React.FC = () => {
     setShowCustomNegative(false);
     setTraitPlanDrafts({});
     setNoteText('');
+    setReferOnCreate(false);
   };
 
   const handleAddExtraGoal = (e: React.FormEvent) => {
@@ -845,7 +857,35 @@ export const SupervisorPortal: React.FC = () => {
 
   return (
     <div className="space-y-6 lg:space-y-8">
-      {/* Header & Workspace Navigation Tabs */}
+      {/* Compact Motivational Program Banner at top of Supervisor Portal */}
+      {motivationalProgram.enabled &&
+        motivationalProgram.visibleGroupIds.includes(groupId) && (
+          <div className="rounded-2xl bg-gradient-to-l from-amber-500/20 via-amber-400/12 to-emerald-500/15 border border-amber-500/35 px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Award size={16} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-extrabold text-amber-900 bg-amber-500/20 px-2 py-0.5 rounded-full">
+                    {motivationalProgram.badgeLabel || 'البرنامج التحفيزي'}
+                  </span>
+                  <h2 className="font-display font-extrabold text-sm text-[#0b261d]">
+                    {motivationalProgram.title}
+                  </h2>
+                </div>
+                <p className="text-xs text-[#375549] mt-0.5 leading-snug">
+                  {motivationalProgram.description}
+                </p>
+              </div>
+            </div>
+            <div className="text-[11px] font-extrabold text-emerald-950 bg-white/75 border border-white rounded-xl px-3 py-1.5 shrink-0">
+              الجائزة: {motivationalProgram.reward}
+            </div>
+          </div>
+        )}
+
+      {/* Header & Workspace Navigation Tabs (Ordered Most Important -> Least Important) */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-emerald-800 mb-1">
@@ -857,177 +897,59 @@ export const SupervisorPortal: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-white/55 border border-white/80 overflow-x-auto max-w-full">
-          <button
-            type="button"
-            onClick={() => setActiveTab('my_home')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'my_home'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <Home size={16} />
-            <span>صفحتي</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('dashboard')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'dashboard'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <LayoutDashboard size={16} />
-            <span>لوحة المجموعة</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('attendance')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'attendance'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <ClipboardCheck size={16} />
-            <span>التحضير والنقاط ({groupStudents.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('schedule')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'schedule'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <CalendarClock size={16} />
-            <span>الجدول الأسبوعي</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('curriculum')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'curriculum'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <BookMarked size={16} />
-            <span>توزيع الحقيبة</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('programs')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'programs'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <Sparkles size={16} />
-            <span>برامج الطلاب والأسئلة ({groupProgramsCount + groupQuestionsCount})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('subgroups')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'subgroups'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <Users size={16} />
-            <span>الفرق الداخلية{groupSubTeams.length > 0 ? ` (${groupSubTeams.length})` : ''}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('trips')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'trips'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <Compass size={16} />
-            <span>إقامة رحلة{groupTripsCount > 0 ? ` (${groupTripsCount})` : ''}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('calendar')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'calendar'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <CalendarDays size={16} />
-            <span>الروزنامة</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('meetings')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'meetings'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <FileText size={16} />
-            <span>الاجتماعات</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('finance_support')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'finance_support'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <Receipt size={16} />
-            <span>الفواتير والخدمات</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('toolkit')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'toolkit'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <Briefcase size={16} />
-            <span>حقيبة المشرف</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('notes_messages')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'notes_messages'
-                ? 'bg-[#0b5d44] text-white shadow-sm'
-                : 'text-[#28473b] hover:bg-white/70'
-            }`}
-          >
-            <MessageSquarePlus size={16} />
-            <span>
-              الملاحظات والرسائل
-              {groupParentMessages.length > 0 ? ` (${groupParentMessages.length})` : ''}
-            </span>
-          </button>
+          {(
+            [
+              { id: 'my_home', label: 'صفحتي', icon: Home },
+              { id: 'attendance', label: `التحضير والنقاط (${groupStudents.length})`, icon: ClipboardCheck },
+              { id: 'all_points', label: 'نقاط جميع الطلاب', icon: Award },
+              { id: 'my_programs', label: 'برامجي', icon: BookOpen },
+              { id: 'schedule', label: 'الجدول الأسبوعي', icon: CalendarClock },
+              {
+                id: 'subgroups',
+                label: `الفرق الداخلية${groupSubTeams.length > 0 ? ` (${groupSubTeams.length})` : ''}`,
+                icon: Users,
+              },
+              {
+                id: 'programs',
+                label: `برامج الطلاب والأسئلة (${groupProgramsCount + groupQuestionsCount})`,
+                icon: Sparkles,
+              },
+              {
+                id: 'notes_messages',
+                label: `الملاحظات والرسائل${groupParentMessages.length > 0 ? ` (${groupParentMessages.length})` : ''}`,
+                icon: MessageSquarePlus,
+              },
+              { id: 'calendar', label: 'الرزنامة', icon: CalendarDays },
+              { id: 'meetings', label: 'الاجتماعات', icon: FileText },
+              {
+                id: 'trips',
+                label: `إقامة رحلة${groupTripsCount > 0 ? ` (${groupTripsCount})` : ''}`,
+                icon: Compass,
+              },
+              { id: 'curriculum', label: 'توزيع الحقيبة', icon: BookMarked },
+              { id: 'finance_support', label: 'الفواتير والخدمات', icon: Receipt },
+              { id: 'toolkit', label: 'حقيبة المشرف', icon: Briefcase },
+              { id: 'dashboard', label: 'لوحة المجموعة', icon: LayoutDashboard },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[#0b5d44] text-white shadow-sm'
+                    : 'text-[#28473b] hover:bg-white/70'
+                }`}
+              >
+                <Icon size={16} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1551,33 +1473,61 @@ export const SupervisorPortal: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {consecutiveAbsentStudents.map(({ student, alerts }) => {
                   const contactRec = getParentContactRecord(student.id, attendanceWeek);
+                  const draftKey = `${attendanceWeek}:${student.id}`;
+                  const currentReply =
+                    replyDrafts[draftKey] !== undefined
+                      ? replyDrafts[draftKey]
+                      : contactRec?.parentReplyNote ?? '';
                   return (
                     <div
                       key={student.id}
-                      className="rounded-2xl bg-white/85 border border-rose-500/25 px-4 py-3 flex items-center justify-between gap-3"
+                      className="rounded-2xl bg-white/85 border border-rose-500/25 px-4 py-3 space-y-2.5"
                     >
-                      <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setSocialStudentId(student.id)}
+                            className="font-bold text-sm text-[#0b261d] hover:text-emerald-800 truncate block cursor-pointer text-right"
+                          >
+                            {student.name}
+                          </button>
+                          <p className="text-xs font-bold text-rose-700 tabular-nums mt-0.5">
+                            غياب {alerts.consecutiveAbsences} لقاءات متتالية · {student.parentName}
+                          </p>
+                        </div>
+                        {contactRec ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-600/30 text-emerald-900 text-xs font-extrabold shrink-0">
+                            <CheckCircle2 size={14} className="text-emerald-700" />
+                            <span>تم التواصل ✓</span>
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-900 text-[11px] font-bold shrink-0">
+                            بانتظار تواصل الإدارة
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1.5 border-t border-rose-500/10">
+                        <input
+                          type="text"
+                          value={currentReply}
+                          onChange={(e) =>
+                            setReplyDrafts((prev) => ({ ...prev, [draftKey]: e.target.value }))
+                          }
+                          placeholder="تعليق / رد ولي الأمر على رسالة الغياب..."
+                          className="flex-1 rounded-xl bg-white border border-[#0b261d]/12 px-3 py-1.5 text-xs font-bold text-[#0b261d]"
+                        />
                         <button
                           type="button"
-                          onClick={() => setSocialStudentId(student.id)}
-                          className="font-bold text-sm text-[#0b261d] hover:text-emerald-800 truncate block cursor-pointer text-right"
+                          onClick={() =>
+                            updateParentAbsenceReply(student.id, attendanceWeek, currentReply)
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-[#0b5d44] text-white text-[11px] font-extrabold cursor-pointer shrink-0"
                         >
-                          {student.name}
+                          حفظ الرد
                         </button>
-                        <p className="text-xs font-bold text-rose-700 tabular-nums mt-0.5">
-                          غياب {alerts.consecutiveAbsences} لقاءات متتالية · {student.parentName}
-                        </p>
                       </div>
-                      {contactRec ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-600/30 text-emerald-900 text-xs font-extrabold shrink-0">
-                          <CheckCircle2 size={14} className="text-emerald-700" />
-                          <span>تم التواصل ✓</span>
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-900 text-[11px] font-bold shrink-0">
-                          بانتظار تواصل الإدارة
-                        </span>
-                      )}
                     </div>
                   );
                 })}
@@ -1815,6 +1765,44 @@ export const SupervisorPortal: React.FC = () => {
             </div>
           </div>
 
+          {/* Toggle Other Groups Matrix & Design Studio */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOtherGroupsSchedule((v) => !v)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                showOtherGroupsSchedule
+                  ? 'bg-[#0b5d44] text-white border-[#0b5d44]'
+                  : 'bg-white/70 text-[#28473b] border-white hover:bg-white'
+              }`}
+            >
+              {showOtherGroupsSchedule ? 'إخفاء جدول باقي المجموعات' : 'إظهار جدول باقي المجموعات (للمقارنة)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDesignStudioInSchedule((v) => !v)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                showDesignStudioInSchedule
+                  ? 'bg-amber-500 text-white border-amber-600'
+                  : 'bg-amber-500/12 text-amber-950 border-amber-500/30 hover:bg-amber-500/20'
+              }`}
+            >
+              {showDesignStudioInSchedule ? 'إخفاء استوديو تصاميم الهوية' : 'تصدير الجدول كتصميم (PNG + كانفا)'}
+            </button>
+          </div>
+
+          {showOtherGroupsSchedule && (
+            <div className="pt-2">
+              <MasterScheduleMatrix editable={false} />
+            </div>
+          )}
+
+          {showDesignStudioInSchedule && (
+            <div className="pt-2">
+              <DesignStudio defaultGroupId={groupId} defaultTemplate="weekly_schedule" />
+            </div>
+          )}
+
           <div className="space-y-3">
             {timeSlots.map((slot) => {
               if (slot.isFixed) {
@@ -1897,32 +1885,27 @@ export const SupervisorPortal: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {entry && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEvalTarget({ slot, entry });
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
-                          mySupEval
-                            ? 'bg-amber-400/30 border-amber-600/40 text-amber-950'
-                            : 'bg-white/85 border-emerald-900/15 text-[#0b261d] hover:bg-white'
-                        }`}
-                      >
-                        <Star
-                          size={13}
-                          className={
-                            mySupEval ? 'fill-amber-500 text-amber-600' : 'text-amber-600'
-                          }
-                        />
-                        <span>
-                          {mySupEval
-                            ? `إعداد ${mySupEval.prepQualityRating} · تنفيذ ${mySupEval.executionRating}`
-                            : 'تقييم البرنامج'}
-                        </span>
-                      </button>
-                    )}
+                    {entry &&
+                      programEvaluations
+                        .filter(
+                          (ev) =>
+                            ev.weekNumber === activeWeek &&
+                            ev.groupId === groupId &&
+                            ev.slotId === slot.id &&
+                            ev.evaluatorRole === 'admin' &&
+                            ev.visibleToTarget === true
+                        )
+                        .map((ev) => (
+                          <span
+                            key={ev.id}
+                            className="px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border bg-amber-400/25 border-amber-600/35 text-amber-950 tabular-nums"
+                          >
+                            <Star size={13} className="fill-amber-500 text-amber-600" />
+                            <span>
+                              تقييم الإدارة: {ev.prepQualityRating}/٥ · {ev.executionRating}/٥
+                            </span>
+                          </span>
+                        ))}
 
                     <span className="text-xs font-extrabold whitespace-nowrap underline decoration-dotted">
                       {entry ? 'تعديل' : '+ اختيار البرنامج'}
@@ -2297,6 +2280,168 @@ export const SupervisorPortal: React.FC = () => {
         </section>
       )}
 
+      {/* TAB: All Group Students Points Table + Send Achievement to Parent */}
+      {activeTab === 'all_points' && (() => {
+        const q = pointsQuery.trim().toLowerCase();
+        const sorted = [...groupStudents]
+          .filter((s) => !q || s.name.toLowerCase().includes(q))
+          .sort((a, b) =>
+            pointsSort === 'desc'
+              ? b.points - a.points
+              : pointsSort === 'asc'
+              ? a.points - b.points
+              : a.name.localeCompare(b.name, 'ar')
+          );
+
+        return (
+          <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b glass-divider">
+              <div>
+                <h2 className="font-display font-bold text-xl text-[#0b261d]">
+                  نقاط جميع طلاب مجموعة {activeGroup.name} ({sorted.length})
+                </h2>
+                <p className="text-xs sm:text-sm text-[#4a695c]">
+                  مراجعة سريعة للترتيب وتعديل النقاط وإرسال ملخص إنجاز أي طالب لولي أمره.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={pointsQuery}
+                  onChange={(e) => setPointsQuery(e.target.value)}
+                  placeholder="بحث باسم الطالب..."
+                  className="rounded-xl bg-white/80 border border-white px-3 py-2 text-xs font-bold text-[#0b261d]"
+                />
+                <select
+                  value={pointsSort}
+                  onChange={(e) => setPointsSort(e.target.value as 'desc' | 'asc' | 'name')}
+                  className="rounded-xl bg-white/80 border border-white px-3 py-2 text-xs font-bold text-[#0b261d]"
+                >
+                  <option value="desc">الأعلى نقاطاً</option>
+                  <option value="asc">الأقل نقاطاً</option>
+                  <option value="name">أبجدياً</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs">
+                <thead>
+                  <tr className="border-b border-[#0b261d]/10 text-[#375549]">
+                    <th className="py-3 px-3 font-extrabold">#</th>
+                    <th className="py-3 px-3 font-extrabold">الطالب</th>
+                    <th className="py-3 px-3 font-extrabold text-center">إجمالي النقاط</th>
+                    <th className="py-3 px-3 font-extrabold text-center">الأوسمة</th>
+                    <th className="py-3 px-3 font-extrabold text-center">تعديل سريع</th>
+                    <th className="py-3 px-3 font-extrabold text-center">إرسال الإنجاز لولي الأمر</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#0b261d]/6 tabular-nums">
+                  {sorted.map((st, idx) => {
+                    const summaryText = [
+                      `السلام عليكم ورحمة الله وبركاته، ولي أمر البطل ${st.name}،`,
+                      `يسعدنا مشاركتكم إنجاز ابنكم في مجموعة ${activeGroup.name} بغراس:`,
+                      `• إجمالي النقاط: ${st.points} نقطة`,
+                      `• الأوسمة المكتسبة: ${st.badges.length}`,
+                      `• المهام المنجزة: ${st.weeklyTasks.filter((t) => t.completed).length}/${st.weeklyTasks.length}`,
+                      `شكراً لدعمكم وشراكتكم التربوية.`,
+                    ].join('\n');
+                    const waUrl = st.parentPhone ? buildWhatsAppUrl(st.parentPhone, summaryText) : '#';
+
+                    return (
+                      <tr key={st.id} className="hover:bg-white/40 transition-colors">
+                        <td className="py-3 px-3 font-bold text-[#567165]">{idx + 1}</td>
+                        <td className="py-3 px-3 font-extrabold text-[#0b261d]">{st.name}</td>
+                        <td className="py-3 px-3 text-center font-display font-extrabold text-base text-emerald-800">
+                          {st.points}
+                        </td>
+                        <td className="py-3 px-3 text-center font-bold text-amber-800">
+                          {st.badges.length}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                awardPoints({
+                                  studentIds: [st.id],
+                                  amount: 5,
+                                  reason: 'إضافة سريعة من جدول النقاط',
+                                  awardedBy: supervisorDisplayName,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-600 hover:text-white text-emerald-900 font-extrabold cursor-pointer"
+                            >
+                              +5
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                awardPoints({
+                                  studentIds: [st.id],
+                                  amount: -5,
+                                  reason: 'خصم سريع من جدول النقاط',
+                                  awardedBy: supervisorDisplayName,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-600 hover:text-white text-rose-900 font-extrabold cursor-pointer"
+                            >
+                              -5
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            {st.parentPhone && (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1.5 rounded-lg bg-[#25D366]/15 hover:bg-[#25D366] text-[#128C4A] hover:text-white font-extrabold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <MessageCircle size={12} />
+                                <span>واتساب</span>
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sendAnnouncement({
+                                  title: `إنجاز ${st.name.split(' ')[0]} في ${activeGroup.name}`,
+                                  bodyTemplate: summaryText,
+                                  recipients: [
+                                    {
+                                      key: `parent:${st.id}`,
+                                      role: 'parent',
+                                      id: st.id,
+                                      name: st.parentName || `ولي أمر ${st.name}`,
+                                      groupId,
+                                    },
+                                  ],
+                                });
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-700/12 hover:bg-[#0b5d44] text-[#0b5d44] hover:text-white font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Send size={12} />
+                              <span>بالمنصة</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* TAB: My Programs (برامجي) */}
+      {activeTab === 'my_programs' && (
+        <MyProgramsTab mode="supervisor" groupId={groupId} />
+      )}
+
       {/* TAB 4: Interactive Student Programs Builder */}
       {activeTab === 'programs' && (
         <SupervisorProgramsTab groupId={groupId} supervisorName={supervisorDisplayName} />
@@ -2310,7 +2455,7 @@ export const SupervisorPortal: React.FC = () => {
       {/* TAB 4.5: Trip Planning & Budget Sheet (إقامة رحلة) */}
       {activeTab === 'trips' && <SupervisorTripsTab groupId={groupId} />}
 
-      {/* TAB 4.6: Full-Semester Calendar (الروزنامة الفصلية) */}
+      {/* TAB 4.6: Full-Semester Calendar (الرزنامة الفصلية) */}
       {activeTab === 'calendar' && (
         <SemesterCalendarView viewerAudience="supervisors" viewerGroupId={groupId} />
       )}
@@ -2724,6 +2869,16 @@ export const SupervisorPortal: React.FC = () => {
                 />
               </div>
 
+              <label className="flex items-center gap-2 rounded-xl bg-teal-500/10 border border-teal-500/25 px-3.5 py-2.5 text-xs font-extrabold text-teal-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={referOnCreate}
+                  onChange={(e) => setReferOnCreate(e.target.checked)}
+                  className="w-4 h-4 accent-teal-700"
+                />
+                <span>إحالة هذه الملاحظة / المشكلة التربوية مباشرة للمستشار التربوي</span>
+              </label>
+
               {noteError && (
                 <div className="rounded-xl bg-rose-500/12 border border-rose-500/35 px-3.5 py-2.5 text-xs font-extrabold text-rose-900">
                   {noteError}
@@ -2800,10 +2955,34 @@ export const SupervisorPortal: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] text-[#5b7569]">
-                            {n.author} · {n.dateLabel}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            {!n.referredToConsultant ? (
+                              <button
+                                type="button"
+                                onClick={() => referNoteToConsultant(n.id)}
+                                className="px-2.5 py-1 rounded-lg bg-teal-500/12 hover:bg-teal-600 hover:text-white text-teal-900 text-[10px] font-extrabold cursor-pointer transition-colors"
+                              >
+                                إحالة للمستشار التربوي
+                              </button>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-lg bg-teal-600 text-white text-[10px] font-extrabold">
+                                محالة للمستشار ✓
+                              </span>
+                            )}
+                            <span className="text-[11px] text-[#5b7569]">
+                              {n.author} · {n.dateLabel}
+                            </span>
+                          </div>
                         </div>
+
+                        {n.consultantViewpoint && (
+                          <div className="rounded-xl bg-teal-50/90 border border-teal-500/25 p-3 text-xs space-y-1">
+                            <span className="font-extrabold text-teal-900 block">
+                              وجهة نظر المستشار التربوي ({n.consultantUpdatedBy || 'المستشار'}):
+                            </span>
+                            <p className="text-[#0b261d] leading-relaxed">{n.consultantViewpoint}</p>
+                          </div>
+                        )}
 
                         {hasPerTraitPlans ? (
                           <div className="space-y-2.5">
@@ -3235,16 +3414,7 @@ export const SupervisorPortal: React.FC = () => {
         onClose={() => setSelectedSlot(null)}
       />
 
-      {/* Program Evaluation Modal (Supervisor) */}
-      <ProgramEvaluationModal
-        open={Boolean(evalTarget)}
-        weekNumber={activeWeek}
-        groupId={groupId}
-        slot={evalTarget?.slot ?? null}
-        entry={evalTarget?.entry ?? null}
-        evaluatorRole="supervisor"
-        onClose={() => setEvalTarget(null)}
-      />
+      {/* Program evaluations are strictly Admin-only (read-only badge shown inside schedule slot when visibleToTarget is enabled). */}
 
       {/* Dynamic Award / Deduct Points Modal (Single or Multi-Student Group Selection) */}
       {pointsModal.open && (

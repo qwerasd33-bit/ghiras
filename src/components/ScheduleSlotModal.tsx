@@ -549,14 +549,25 @@ export const ScheduleSlotModal: React.FC<ScheduleSlotModalProps> = ({
                           : 'bg-white/80 text-[#0b261d] border-white hover:bg-white'
                       }`}
                     >
-                      <div>
+                      <div className="space-y-1 min-w-0">
                         <span className="font-bold text-sm block">{c.title}</span>
+                        {c.description && (
+                          <span
+                            className={`text-[11px] block leading-snug ${
+                              selectedCompId === c.id ? 'text-sky-50' : 'text-[#375549]'
+                            }`}
+                          >
+                            {c.description}
+                          </span>
+                        )}
                         <span
-                          className={`text-[11px] ${
+                          className={`text-[11px] flex flex-wrap items-center gap-x-2 ${
                             selectedCompId === c.id ? 'text-sky-100' : 'text-[#4a695c]'
                           }`}
                         >
-                          الأسبوع {c.weekNumber} · جائزة +{c.pointsReward} نقطة
+                          <span>الأسبوع {c.weekNumber} · +{c.pointsReward} نقطة</span>
+                          {c.embeddedValue && <span>· القيمة: {c.embeddedValue}</span>}
+                          {c.executorName && <span>· المنفّذ: {c.executorName}</span>}
                         </span>
                       </div>
                       {selectedCompId === c.id && <Check size={16} className="shrink-0" />}
@@ -592,14 +603,25 @@ export const ScheduleSlotModal: React.FC<ScheduleSlotModalProps> = ({
                           : 'bg-white/80 text-[#0b261d] border-white hover:bg-white'
                       }`}
                     >
-                      <div>
+                      <div className="space-y-1 min-w-0">
                         <span className="font-bold text-sm block">{c.title}</span>
+                        {c.description && (
+                          <span
+                            className={`text-[11px] block leading-snug ${
+                              selectedCompId === c.id ? 'text-emerald-50' : 'text-[#375549]'
+                            }`}
+                          >
+                            {c.description}
+                          </span>
+                        )}
                         <span
-                          className={`text-[11px] ${
+                          className={`text-[11px] flex flex-wrap items-center gap-x-2 ${
                             selectedCompId === c.id ? 'text-emerald-100' : 'text-[#4a695c]'
                           }`}
                         >
-                          الأسبوع {c.weekNumber} · جائزة +{c.pointsReward} نقطة
+                          <span>الأسبوع {c.weekNumber} · +{c.pointsReward} نقطة</span>
+                          {c.embeddedValue && <span>· القيمة: {c.embeddedValue}</span>}
+                          {c.executorName && <span>· المنفّذ: {c.executorName}</span>}
                         </span>
                       </div>
                       {selectedCompId === c.id && <Check size={16} className="shrink-0" />}

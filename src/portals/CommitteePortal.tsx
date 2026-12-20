@@ -28,11 +28,11 @@ import {
 } from 'recharts';
 import { MasterScheduleMatrix } from '../components/MasterScheduleMatrix';
 import { MeetingsManager } from '../components/MeetingsManager';
-import { ProgramEvaluationModal } from '../components/ProgramEvaluationModal';
+import { MyProgramsTab } from '../components/MyProgramsTab';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { useGhiras } from '../context/GhirasContext';
 import { getStaffGreeting } from '../utils/staffGreeting';
-import { GROUP_MAP, GROUPS } from '../data/seedData';
+import { EDUCATIONAL_VALUE_DROPDOWN_OPTIONS, GROUP_MAP, GROUPS } from '../data/seedData';
 import {
   CompetitionType,
   GroupId,
@@ -65,13 +65,8 @@ export const CommitteePortal: React.FC = () => {
   } = useGhiras();
 
   const [activeTab, setActiveTab] = useState<
-    'competitions' | 'points' | 'schedule' | 'evaluations' | 'calendar' | 'meetings'
+    'competitions' | 'my_programs' | 'points' | 'schedule' | 'evaluations' | 'calendar' | 'meetings'
   >('competitions');
-  const [evalTarget, setEvalTarget] = useState<{
-    groupId: GroupId;
-    slot: TimeSlotDef;
-    entry: ScheduleCellEntry;
-  } | null>(null);
 
   // New competition form state
   const [compTitle, setCompTitle] = useState('');
@@ -79,7 +74,9 @@ export const CommitteePortal: React.FC = () => {
   const [compWeek, setCompWeek] = useState<number>(1);
   const [compStage, setCompStage] = useState<'all' | StageId>('all');
   const [compPoints, setCompPoints] = useState<number>(45);
+  const [compValueChoice, setCompValueChoice] = useState<string>('');
   const [compEmbeddedValue, setCompEmbeddedValue] = useState('');
+  const [compExecutorName, setCompExecutorName] = useState('');
   const [compDesc, setCompDesc] = useState('');
   const [compFilter, setCompFilter] = useState<'all' | CompetitionType>('all');
 
@@ -229,21 +226,36 @@ export const CommitteePortal: React.FC = () => {
     return items;
   }, [timeSlots, scheduleGrid, activeWeek, programEvaluations]);
 
+  const visibleAdminEvaluations = useMemo(
+    () =>
+      programEvaluations.filter(
+        (ev) => ev.evaluatorRole === 'admin' && ev.visibleToTarget === true
+      ),
+    [programEvaluations]
+  );
+
   const handleCreateCompetition = (e: React.FormEvent) => {
     e.preventDefault();
     if (!compTitle.trim()) return;
+    const resolvedValue =
+      compValueChoice === 'غير ذلك'
+        ? compEmbeddedValue.trim()
+        : compValueChoice.trim() || compEmbeddedValue.trim();
     addCompetition({
       title: compTitle.trim(),
       type: compType,
       weekNumber: compWeek,
       targetStage: compStage,
       pointsReward: compPoints,
-      embeddedValue: compEmbeddedValue.trim() || undefined,
+      embeddedValue: resolvedValue || undefined,
+      executorName: compExecutorName.trim() || session?.displayName || undefined,
       description: compDesc.trim() || 'مسابقة رسمية معتمدة من لجنة الفعاليات.',
       createdBy: session?.displayName || 'لجنة الفعاليات',
     });
     setCompTitle('');
+    setCompValueChoice('');
     setCompEmbeddedValue('');
+    setCompExecutorName('');
     setCompDesc('');
   };
 
@@ -315,6 +327,19 @@ export const CommitteePortal: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setActiveTab('my_programs')}
+            className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'my_programs'
+                ? 'bg-[#0b5d44] text-white shadow-sm'
+                : 'text-[#28473b] hover:bg-white/70'
+            }`}
+          >
+            <BookOpen size={16} />
+            <span>برامجي</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('points')}
             className={`min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'points'
@@ -349,7 +374,7 @@ export const CommitteePortal: React.FC = () => {
             }`}
           >
             <Award size={16} />
-            <span>تقييم المسابقات والرياضي ({committeeEvaluablePrograms.length})</span>
+            <span>تقييمات الإدارة ({visibleAdminEvaluations.length})</span>
           </button>
 
           <button
@@ -362,7 +387,7 @@ export const CommitteePortal: React.FC = () => {
             }`}
           >
             <CalendarDays size={16} />
-            <span>الروزنامة الفصلية</span>
+            <span>الرزنامة الفصلية</span>
           </button>
 
           <button
@@ -495,20 +520,55 @@ export const CommitteePortal: React.FC = () => {
                 </div>
                 <div>
                   <label htmlFor="comp-value" className="block text-xs font-bold text-[#375549] mb-1.5">
-                    القيمة التربوية المصاحبة (اختياري)
+                    القيمة التربوية المصاحبة
+                  </label>
+                  <select
+                    id="comp-value"
+                    value={compValueChoice}
+                    onChange={(e) => setCompValueChoice(e.target.value)}
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-[#0b261d] font-bold"
+                  >
+                    <option value="">اختر القيمة التربوية (اختياري)</option>
+                    {EDUCATIONAL_VALUE_DROPDOWN_OPTIONS.map((val) => (
+                      <option key={val} value={val}>
+                        {val}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {compValueChoice === 'غير ذلك' && (
+                <div>
+                  <label className="block text-xs font-bold text-[#375549] mb-1">
+                    اكتب القيمة التربوية المخصصة
                   </label>
                   <input
-                    id="comp-value"
                     type="text"
                     value={compEmbeddedValue}
                     onChange={(e) => setCompEmbeddedValue(e.target.value)}
-                    placeholder="مثال: العمل الجماعي، التنافس الشريف..."
+                    placeholder="اكتب القيمة التربوية هنا..."
                     className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-[#0b261d]"
                   />
                 </div>
+              )}
+
+              <div>
+                <label htmlFor="comp-executor" className="block text-xs font-bold text-[#375549] mb-1.5">
+                  المنفّذ (اسم مقدم البرنامج / المشرف المسؤول)
+                </label>
+                <input
+                  id="comp-executor"
+                  type="text"
+                  value={compExecutorName}
+                  onChange={(e) => setCompExecutorName(e.target.value)}
+                  placeholder="مثال: أ. مالك الفريح أو لجنة الفعاليات"
+                  className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-[#0b261d]"
+                />
               </div>
+
               <p className="text-[11px] text-emerald-800 font-semibold -mt-1">
-                تصل القيمة التربوية للمشرف في بطاقة الشراكة الأسبوعية لاعتمادها وإرسالها لأولياء الأمور.
+                تصل القيمة التربوية للمشرف في بطاقة الشراكة الأسبوعية، ويظهر البرنامج تلقائياً في تبويب «برامجي» للمنفّذ.
               </p>
 
               <div>
@@ -614,6 +674,11 @@ export const CommitteePortal: React.FC = () => {
                           <Sparkles size={12} className="text-amber-700 shrink-0" />
                           <span>القيمة المصاحبة: {comp.embeddedValue}</span>
                         </div>
+                      )}
+                      {comp.executorName && (
+                        <p className="text-xs font-bold text-[#28473b]">
+                          المنفّذ: <span className="text-[#0b5d44]">{comp.executorName}</span>
+                        </p>
                       )}
                       <p className="text-sm text-[#4a695c] leading-relaxed">{comp.description}</p>
                       <p className="text-xs text-emerald-800 font-bold pt-0.5 tabular-nums">
@@ -1262,124 +1327,67 @@ export const CommitteePortal: React.FC = () => {
         </section>
       )}
 
-      {/* TAB 4: Program Evaluations (Competitions & Sports ONLY) */}
+      {/* TAB: My Programs (برامجي) */}
+      {activeTab === 'my_programs' && <MyProgramsTab mode="committee" />}
+
+      {/* TAB 4: Admin-Only Published Evaluations (Read-Only) */}
       {activeTab === 'evaluations' && (
         <section className="glass-panel rounded-3xl p-6 sm:p-7 space-y-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b glass-divider">
-            <div>
-              <h2 className="font-display font-bold text-xl text-[#0b261d]">
-                تقييم برامج المسابقات والرياضي — الأسبوع {activeWeek}
-              </h2>
-              <p className="text-sm text-[#4a695c] mt-0.5">
-                متاح لمشرف لجنة الفعاليات لتقييم المسابقات الثقافية والرياضية والبرامج الرياضية فقط.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
-              {Array.from({ length: semesterWeeks }, (_, i) => i + 1).map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  onClick={() => setActiveWeek(w)}
-                  className={`h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
-                    activeWeek === w
-                      ? 'bg-[#0b5d44] text-white'
-                      : 'bg-white/60 text-[#28473b] border border-white/80 hover:bg-white'
-                  }`}
-                >
-                  الأسبوع {w}
-                </button>
-              ))}
-            </div>
+          <div className="pb-4 border-b glass-divider">
+            <h2 className="font-display font-bold text-xl text-[#0b261d]">
+              تقييمات الإدارة المعتمدة للعرض
+            </h2>
+            <p className="text-sm text-[#4a695c] mt-0.5">
+              التقييم محصور على الإدارة العليا فقط، وتظهر هنا التقييمات التي اختار المقيّم إظهارها للجنة.
+            </p>
           </div>
 
-          {committeeEvaluablePrograms.length === 0 ? (
+          {visibleAdminEvaluations.length === 0 ? (
             <div className="rounded-2xl bg-white/60 border border-white/85 p-8 text-center text-sm font-bold text-[#4a695c]">
-              لا توجد مسابقات ثقافية أو رياضية أو برامج رياضية مجدولة في الأسبوع {activeWeek} حالياً.
+              لا توجد تقييمات معتمدة للعرض من قِبل الإدارة حالياً.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {committeeEvaluablePrograms.map(({ groupId, slot, entry, myEval, allEvalsCount }) => {
-                const g = GROUP_MAP[groupId];
-                const typeLabel =
-                  entry.type === 'cultural_comp'
-                    ? 'مسابقة ثقافية'
-                    : entry.type === 'sports_comp'
-                    ? 'مسابقة رياضية'
-                    : 'برنامج رياضي';
-                return (
-                  <div
-                    key={`${groupId}-${slot.id}`}
-                    className="rounded-2xl bg-white/75 border border-white/90 p-4 flex flex-col justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                        <span className="px-2 py-0.5 rounded-lg bg-emerald-700/10 text-emerald-900">
-                          مجموعة {g.name}
-                        </span>
-                        <span className="text-[#4a695c] tabular-nums">
-                          {slot.from} – {slot.to}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-bold text-amber-800 block pt-0.5">
-                        {typeLabel}
-                      </span>
-                      <h3 className="font-display font-extrabold text-base text-[#0b261d]">
-                        {entry.title}
-                      </h3>
-                      {myEval?.notes && (
-                        <p className="text-xs text-[#4a695c] leading-relaxed line-clamp-2">
-                          ملاحظة اللجنة: {myEval.notes}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="pt-2.5 border-t glass-divider flex items-center justify-between gap-2">
-                      {myEval ? (
-                        <div className="text-xs font-extrabold text-amber-800 inline-flex items-center gap-1 tabular-nums">
-                          <Star size={14} className="fill-amber-400 text-amber-500" />
-                          <span>
-                            الإعداد {myEval.prepQualityRating}/٥ · التنفيذ {myEval.executionRating}/٥
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-xs font-bold text-[#5b7569]">
-                          لم يُقيّم من اللجنة بعد ({allEvalsCount} تقييمات)
-                        </span>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setEvalTarget({ groupId, slot, entry })}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#0b5d44] text-white text-xs font-bold hover:bg-[#084c37] cursor-pointer"
-                      >
-                        {myEval ? 'تحديث التقييم' : 'تقييم البرنامج'}
-                      </button>
-                    </div>
+              {visibleAdminEvaluations.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="rounded-2xl bg-white/75 border border-white/90 p-4 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-700/10 text-emerald-900">
+                      {ev.targetLabel || GROUP_MAP[ev.groupId]?.name}
+                    </span>
+                    <span className="text-[#4a695c] tabular-nums">الأسبوع {ev.weekNumber}</span>
                   </div>
-                );
-              })}
+                  <h3 className="font-display font-extrabold text-base text-[#0b261d]">
+                    {ev.programTitle}
+                  </h3>
+                  <div className="text-xs font-extrabold text-amber-800 inline-flex items-center gap-1 tabular-nums">
+                    <Star size={14} className="fill-amber-400 text-amber-500" />
+                    <span>
+                      الإعداد {ev.prepQualityRating}/٥ · التنفيذ {ev.executionRating}/٥
+                    </span>
+                  </div>
+                  {ev.notes && (
+                    <p className="text-xs text-[#375549] leading-relaxed bg-white/60 rounded-xl p-2.5">
+                      {ev.notes}
+                    </p>
+                  )}
+                  <p className="text-[11px] font-bold text-[#567165]">
+                    المقيّم: {ev.evaluatorName}
+                  </p>
+                </div>
+              ))}
             </div>
           )}
         </section>
       )}
 
-      {/* TAB 5: Full-Semester Calendar (الروزنامة الفصلية) */}
+      {/* TAB 5: Full-Semester Calendar (الرزنامة الفصلية) */}
       {activeTab === 'calendar' && <SemesterCalendarView viewerAudience="committees" />}
 
       {/* TAB 6: Committee Meetings, Minutes & Fixed Calendar Schedule */}
       {activeTab === 'meetings' && <MeetingsManager ownerId="committee" />}
-
-      {/* Program Evaluation Modal for Committee */}
-      <ProgramEvaluationModal
-        open={Boolean(evalTarget)}
-        weekNumber={activeWeek}
-        groupId={evalTarget?.groupId ?? 'qabas1'}
-        slot={evalTarget?.slot ?? null}
-        entry={evalTarget?.entry ?? null}
-        evaluatorRole="committee"
-        onClose={() => setEvalTarget(null)}
-      />
     </div>
   );
 };

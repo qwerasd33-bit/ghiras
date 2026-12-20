@@ -362,7 +362,7 @@ export const MeetingsManager: React.FC<MeetingsManagerProps> = ({
           <p className="text-xs sm:text-sm text-[#466357]">
             {adminOverview
               ? 'استعرض المواعيد الثابتة ومحاضر الاجتماعات لجميع المجموعات ولجنة البرامج (سرّية ومخفية عن الطلاب وأولياء الأمور وبقية المجموعات).'
-              : 'أضف محضر كل اجتماع وحدد موعد الاجتماع الثابت ليظهر تلقائياً في الروزنامة لمجموعتك/لجنتك والإدارة فقط.'}
+              : 'أضف محضر كل اجتماع وحدد موعد الاجتماع الثابت ليظهر تلقائياً في الرزنامة لمجموعتك/لجنتك والإدارة فقط.'}
           </p>
         </div>
 
@@ -405,12 +405,12 @@ export const MeetingsManager: React.FC<MeetingsManagerProps> = ({
           <div className="space-y-1">
             <h3 className="font-display font-bold text-lg text-[#0b261d] flex items-center gap-2">
               <CalendarClock size={20} className="text-violet-700" />
-              <span>الاجتماع الثابت في الروزنامة</span>
+              <span>الاجتماع الثابت في الرزنامة</span>
             </h3>
             <p className="text-xs text-[#4a695c] flex items-center gap-1.5 font-medium">
               <Lock size={13} className="text-violet-700 shrink-0" />
               <span>
-                مرئي في الروزنامة فقط لـ{' '}
+                مرئي في الرزنامة فقط لـ{' '}
                 <strong className="text-[#0b261d]">
                   {activeOwnerId ? getOwnerLabel(activeOwnerId) : 'كل مجموعة/لجنة على حدة'}
                 </strong>{' '}
@@ -448,7 +448,7 @@ export const MeetingsManager: React.FC<MeetingsManagerProps> = ({
                   onChange={(e) => setRuleEnabled(e.target.checked)}
                   className="w-4 h-4 accent-violet-700 cursor-pointer"
                 />
-                <span>مفعّل في الروزنامة</span>
+                <span>مفعّل في الرزنامة</span>
               </label>
             </div>
 
@@ -554,8 +554,8 @@ export const MeetingsManager: React.FC<MeetingsManagerProps> = ({
         {ownerRuleList.length === 0 ? (
           <div className="rounded-2xl bg-white/55 border border-white/80 p-5 text-center text-xs sm:text-sm text-[#4a695c]">
             {adminOverview
-              ? 'لم تقم أي مجموعة أو لجنة بتحديد موعد اجتماع ثابت في الروزنامة بعد.'
-              : 'لم يتم تحديد موعد اجتماع ثابت في الروزنامة بعد — اضغط «تحديد اجتماع ثابت» لإضافته.'}
+              ? 'لم تقم أي مجموعة أو لجنة بتحديد موعد اجتماع ثابت في الرزنامة بعد.'
+              : 'لم يتم تحديد موعد اجتماع ثابت في الرزنامة بعد — اضغط «تحديد اجتماع ثابت» لإضافته.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

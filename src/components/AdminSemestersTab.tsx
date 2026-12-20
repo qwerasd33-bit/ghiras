@@ -133,7 +133,7 @@ export const AdminSemestersTab: React.FC = () => {
               يبدأ جديداً لكل فصل (مع حفظ السابق في الأرشيف)
             </h3>
             <p className="text-xs sm:text-sm text-[#375549] leading-relaxed">
-              حقيبة الفصل التربوية (تُرفع بصيغة إكسل مع الفصل الجديد)، الروزنامة الفصلية، الجدول الأسبوعي،
+              حقيبة الفصل التربوية (تُرفع بصيغة إكسل مع الفصل الجديد)، الرزنامة الفصلية، الجدول الأسبوعي،
               الحضور، التقييمات، الفواتير والمالية، الرحلات، الرسائل، وحالة رسوم ونقاط الفصل.
             </p>
           </div>
@@ -273,7 +273,7 @@ export const AdminSemestersTab: React.FC = () => {
               {/* Step 1: Semester Metadata & Calendar Range */}
               <div className="space-y-3">
                 <h4 className="font-display font-bold text-sm text-emerald-900">
-                  ١. بيانات الفصل الدراسي ونطاق الروزنامة
+                  ١. بيانات الفصل الدراسي ونطاق الرزنامة
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">

@@ -6,15 +6,18 @@ import {
   Palette,
   PlaySquare,
   Sparkles,
+  Wand2,
 } from 'lucide-react';
+import { DesignStudio } from '../components/DesignStudio';
 import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
 import { useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP } from '../data/seedData';
 import { DesignStatus } from '../types/ghiras';
+import { getDeliveryWindowLabel } from '../utils/requestCutoff';
 import { buildWhatsAppUrl } from '../utils/studentAlerts';
 import { getStaffGreeting } from '../utils/staffGreeting';
 
-type MediaTab = 'designs' | 'weekly_media';
+type MediaTab = 'designs' | 'studio' | 'weekly_media';
 
 const DESIGN_STATUS_META: Record<DesignStatus, { label: string; tone: string }> = {
   pending: { label: 'طلب جديد', tone: 'bg-amber-500/15 text-amber-900' },
@@ -110,6 +113,19 @@ export const MediaPortal: React.FC = () => {
               {counts.pending}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('studio')}
+          className={`min-h-[42px] px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+            activeTab === 'studio'
+              ? 'bg-[#0b5d44] text-white shadow-sm'
+              : 'text-[#28473b] hover:bg-white/80'
+          }`}
+        >
+          <Wand2 size={16} />
+          <span>استوديو التصاميم</span>
         </button>
 
         <button
@@ -234,6 +250,17 @@ export const MediaPortal: React.FC = () => {
                         <span>النوع: {req.designType}</span>
                         <span>المقاس: {req.dimensions}</span>
                         {req.deadline && <span>الموعد: {req.deadline}</span>}
+                        {req.deliveryWindow && (
+                          <span
+                            className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                              req.deliveryWindow === 'next_week'
+                                ? 'bg-amber-500/18 text-amber-950'
+                                : 'bg-emerald-600/12 text-emerald-900'
+                            }`}
+                          >
+                            {getDeliveryWindowLabel(req.deliveryWindow)}
+                          </span>
+                        )}
                       </div>
 
                       <p className="text-xs text-[#4a695c] leading-relaxed">{req.details}</p>
@@ -301,7 +328,10 @@ export const MediaPortal: React.FC = () => {
         </section>
       )}
 
-      {/* TAB 2: Weekly YouTube & Instagram Recap for Parents */}
+      {/* TAB 2: Branded Design Studio (PNG + Canva SVG) */}
+      {activeTab === 'studio' && <DesignStudio />}
+
+      {/* TAB 3: Weekly YouTube & Instagram Recap for Parents */}
       {activeTab === 'weekly_media' && <WeeklyMediaManager />}
     </div>
   );

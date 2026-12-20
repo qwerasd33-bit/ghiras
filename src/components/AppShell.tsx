@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
+  BellRing,
   CheckCircle2,
   LogOut,
   RotateCcw,
   X,
 } from 'lucide-react';
 import { AnnouncementPopupModal } from './AnnouncementPopupModal';
+import { OfflineIndicator } from './OfflineIndicator';
+import { PWAInstallButton } from './PWAInstallButton';
 import { useGhiras } from '../context/GhirasContext';
 import { GROUP_MAP, OFFICIAL_LOGOS } from '../data/seedData';
 import { RoleId } from '../types/ghiras';
@@ -14,6 +17,12 @@ import {
   getSessionRecipientIdentity,
   isAnnouncementReadBy,
 } from '../utils/announcementFormat';
+import {
+  checkAndDispatchDueReminders,
+  getNotificationPermission,
+  isNotificationsSupported,
+  requestMobileNotificationPermission,
+} from '../utils/mobileReminders';
 
 const ROLE_LABELS: Record<RoleId, string> = {
   student: 'بوابة الطالب',
@@ -23,6 +32,7 @@ const ROLE_LABELS: Record<RoleId, string> = {
   finance: 'بوابة المسؤول المالي',
   support: 'إدارة الخدمات المساندة',
   media: 'بوابة المسؤول الإعلامي',
+  consultant: 'بوابة المستشار التربوي',
   admin: 'إدارة غراس — تكوين القيم',
 };
 
@@ -32,14 +42,42 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     activeStudentId,
     students,
     announcements,
+    calendarEvents,
     activeSemester,
     logoutToGateway,
     toasts,
     dismissToast,
+    notify,
     resetDemoData,
   } = useGhiras();
 
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
+    () => getNotificationPermission()
+  );
+
+  useEffect(() => {
+    if (notifPermission === 'granted') {
+      checkAndDispatchDueReminders(calendarEvents);
+    }
+  }, [calendarEvents, notifPermission]);
+
+  const handleEnableReminders = async () => {
+    const result = await requestMobileNotificationPermission();
+    setNotifPermission(result);
+    if (result === 'granted') {
+      const sent = checkAndDispatchDueReminders(calendarEvents);
+      notify(
+        sent > 0
+          ? `تم تفعيل تنبيهات الجوال وإرسال ${sent} تذكير مستحق.`
+          : 'تم تفعيل تنبيهات الجوال التلقائية للرزنامة والتذكير الأسبوعي.'
+      );
+    } else if (result === 'denied') {
+      notify('تم حظر التنبيهات في المتصفح — يمكنك تفعيلها من إعدادات الموقع.', 'amber');
+    } else {
+      notify('المتصفح الحالي لا يدعم إشعارات الجوال المباشرة.', 'amber');
+    }
+  };
 
   const recipientIdentity = useMemo(
     () => getSessionRecipientIdentity(session, activeStudentId, students),
@@ -122,6 +160,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   />
                 </div>
               </div>
+
+              <PWAInstallButton />
+
+              {isNotificationsSupported() && notifPermission !== 'granted' && (
+                <button
+                  type="button"
+                  onClick={handleEnableReminders}
+                  title="تفعيل تذكيرات الجوال"
+                  className="glass-control h-10 w-10 sm:w-auto sm:px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-bold text-[#28473b] hover:text-[#0b261d] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <BellRing size={14} className="text-amber-600" />
+                  <span className="hidden xl:inline">تفعيل التذكيرات</span>
+                </button>
+              )}
 
               {recipientIdentity && (
                 <button
@@ -240,6 +292,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         inboxOpen={inboxOpen}
         onCloseInbox={() => setInboxOpen(false)}
       />
+
+      <OfflineIndicator />
     </div>
   );
 };

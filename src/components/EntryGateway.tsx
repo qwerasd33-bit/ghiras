@@ -15,6 +15,7 @@ import { useGhiras } from '../context/GhirasContext';
 import {
   ADMIN_MEMBERS,
   COMMITTEE_MEMBERS,
+  CONSULTANT_MEMBERS,
   FINANCE_MEMBERS,
   GROUPS,
   MEDIA_MEMBERS,
@@ -34,7 +35,8 @@ type VerifiedStaffTarget =
   | { kind: 'committee' }
   | { kind: 'finance' }
   | { kind: 'support' }
-  | { kind: 'media' };
+  | { kind: 'media' }
+  | { kind: 'consultant' };
 
 export const EntryGateway: React.FC = () => {
   const { students, loginSession } = useGhiras();
@@ -146,6 +148,11 @@ export const EntryGateway: React.FC = () => {
 
     if (clean === PORTAL_ACCESS_PINS.media) {
       setVerifiedStaff({ kind: 'media' });
+      return;
+    }
+
+    if (clean === PORTAL_ACCESS_PINS.consultant) {
+      setVerifiedStaff({ kind: 'consultant' });
       return;
     }
 
@@ -582,6 +589,34 @@ export const EntryGateway: React.FC = () => {
                       <ArrowLeft size={15} className="text-emerald-700 shrink-0" />
                     </button>
                   ))}
+
+                {verifiedStaff.kind === 'consultant' &&
+                  CONSULTANT_MEMBERS.map((member) => (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() =>
+                        loginSession({
+                          role: 'consultant',
+                          displayName: member.name,
+                        })
+                      }
+                      className="w-full p-3.5 rounded-2xl bg-white/75 border border-white/90 hover:bg-white hover:border-emerald-500/40 text-right flex items-center justify-between gap-3 transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-teal-700/12 text-teal-800 flex items-center justify-center">
+                          <UserCheck size={17} />
+                        </div>
+                        <div>
+                          <span className="font-bold text-sm text-[#0b261d] block">
+                            {member.name}
+                          </span>
+                          <span className="text-[11px] text-[#4a695c]">{member.role}</span>
+                        </div>
+                      </div>
+                      <ArrowLeft size={15} className="text-emerald-700 shrink-0" />
+                    </button>
+                  ))}
               </div>
             </div>
           )}
@@ -622,6 +657,7 @@ export const EntryGateway: React.FC = () => {
                       { label: 'المسؤول المالي', pin: PORTAL_ACCESS_PINS.finance },
                       { label: 'الخدمات المساندة', pin: PORTAL_ACCESS_PINS.support },
                       { label: 'المسؤول الإعلامي', pin: PORTAL_ACCESS_PINS.media },
+                      { label: 'المستشار التربوي', pin: PORTAL_ACCESS_PINS.consultant },
                     ].map((item) => (
                       <button
                         key={item.pin}

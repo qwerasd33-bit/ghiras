@@ -343,7 +343,7 @@ export const StudentPortal: React.FC = () => {
           }`}
         >
           <CalendarDays size={16} />
-          <span>الروزنامة الفصلية</span>
+          <span>الرزنامة الفصلية</span>
         </button>
       </div>
 

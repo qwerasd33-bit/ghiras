@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
+  Award,
   Bell,
   BookMarked,
   CalendarDays,
@@ -11,17 +13,20 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Fingerprint,
   KeyRound,
   Layers,
   LayoutDashboard,
   Megaphone,
   MessageCircle,
+  Package,
   PlaySquare,
   Plus,
   RotateCcw,
   Search,
   Send,
   ShieldCheck,
+  Sparkles,
   Star,
   Trash2,
   UserCheck,
@@ -40,14 +45,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { AdminAIReportTab } from '../components/AdminAIReportTab';
 import { AdminAnnouncementsTab } from '../components/AdminAnnouncementsTab';
 import { AdminSemestersTab } from '../components/AdminSemestersTab';
+import { AdminSupervisorAnalyticsTab } from '../components/AdminSupervisorAnalyticsTab';
 import { AdminTripsTab } from '../components/AdminTripsTab';
+import { BiometricSyncPanel } from '../components/BiometricSyncPanel';
 import { CurriculumExcelUploader } from '../components/CurriculumExcelUploader';
 import { MasterScheduleMatrix } from '../components/MasterScheduleMatrix';
 import { MeetingsManager } from '../components/MeetingsManager';
 import { SemesterCalendarView } from '../components/SemesterCalendarView';
 import { StudentSocialProfileModal } from '../components/StudentSocialProfileModal';
+import { WarehousePanel } from '../components/WarehousePanel';
 import { WeeklyMediaManager } from '../components/WeeklyMediaManager';
 import { WhatsAppButton } from '../components/WhatsAppButton';
 import { useGhiras } from '../context/GhirasContext';
@@ -68,7 +77,7 @@ import {
   calculateFeeDeductions,
   SUPERVISOR_ATTENDANCE_DEDUCTION,
 } from '../utils/financeRules';
-import { GroupFamilyId, GroupId, Student } from '../types/ghiras';
+import { GroupFamilyId, GroupId, ProgramSlotType, Student } from '../types/ghiras';
 import { evaluateStudentAttendanceAlerts } from '../utils/studentAlerts';
 
 const FAMILY_ORDER: GroupFamilyId[] = ['qabas', 'majd', 'basel', 'sumuw', 'tamayuz'];
@@ -114,8 +123,13 @@ export const AdminPortal: React.FC = () => {
     getSupervisorAttendance,
     setSupervisorAttendance,
     programEvaluations,
+    saveProgramEvaluation,
+    toggleEvaluationVisibility,
+    motivationalProgram,
+    updateMotivationalProgram,
     markParentContacted,
     toggleParentContacted,
+    updateParentAbsenceReply,
     getParentContactRecord,
     getPartnershipCard,
     showSupervisorContactByGroup,
@@ -131,6 +145,8 @@ export const AdminPortal: React.FC = () => {
     importCurriculumBagFromExcel,
     announcements,
     meetingMinutes,
+    aiWeeklyReports,
+    warehouseItems,
   } = useGhiras();
 
   const pendingTripsCount = useMemo(
@@ -141,6 +157,10 @@ export const AdminPortal: React.FC = () => {
   // Default tab is comprehensive Overview Dashboard ('overview')
   const [adminTab, setAdminTab] = useState<
     | 'overview'
+    | 'evals_motivation'
+    | 'analytics'
+    | 'ai_report'
+    | 'warehouse_biometric'
     | 'semesters'
     | 'calendar'
     | 'master_schedule'
@@ -154,6 +174,20 @@ export const AdminPortal: React.FC = () => {
     | 'finance'
     | 'directory'
   >('overview');
+
+  // Admin-only Evaluation Creator & Visibility + Motivational Program State
+  const [evalTargetKind, setEvalTargetKind] = useState<'group' | 'committee'>('group');
+  const [evalGroupId, setEvalGroupId] = useState<GroupId>('qabas1');
+  const [evalProgramTitle, setEvalProgramTitle] = useState('');
+  const [evalProgramType, setEvalProgramType] = useState<ProgramSlotType>('qimi');
+  const [evalPrepRating, setEvalPrepRating] = useState(5);
+  const [evalExecRating, setEvalExecRating] = useState(5);
+  const [evalNotes, setEvalNotes] = useState('');
+  const [evalVisibleToTarget, setEvalVisibleToTarget] = useState(true);
+  const [evalFilterKind, setEvalFilterKind] = useState<'all' | 'group' | 'committee'>('all');
+
+  // Parent absence reply drafts
+  const [absenceReplyDrafts, setAbsenceReplyDrafts] = useState<Record<string, string>>({});
 
   const [attendanceChartWeek, setAttendanceChartWeek] = useState<'all' | number>('all');
   const [singleGroupTrendId, setSingleGroupTrendId] = useState<GroupId>('qabas1');
@@ -540,8 +574,19 @@ export const AdminPortal: React.FC = () => {
             {(
               [
                 { id: 'overview', label: 'لمحة عامة', icon: LayoutDashboard },
-                { id: 'calendar', label: 'الروزنامة الفصلية', icon: CalendarDays },
+                { id: 'calendar', label: 'الرزنامة الفصلية', icon: CalendarDays },
                 { id: 'master_schedule', label: 'الجدول الأسبوعي العام (٨)', icon: CalendarRange },
+                {
+                  id: 'evals_motivation',
+                  label: `التقييمات والتحفيزي (${programEvaluations.length})`,
+                  icon: Award,
+                },
+                { id: 'analytics', label: 'تفاعل المشرفين', icon: Activity },
+                {
+                  id: 'ai_report',
+                  label: `التقرير الذكي${aiWeeklyReports.length > 0 ? ` (${aiWeeklyReports.length})` : ''}`,
+                  icon: Sparkles,
+                },
                 {
                   id: 'alerts',
                   label: `التنبيهات${attendanceAlerts.totalCount > 0 ? ` (${attendanceAlerts.totalCount})` : ''}`,
@@ -563,6 +608,11 @@ export const AdminPortal: React.FC = () => {
                   icon: Compass,
                 },
                 { id: 'weekly_media', label: 'ميديا الأسبوع', icon: PlaySquare },
+                {
+                  id: 'warehouse_biometric',
+                  label: `المستودع والبصمة (${warehouseItems.length})`,
+                  icon: Package,
+                },
                 { id: 'finance', label: 'المالية', icon: Wallet },
                 { id: 'directory', label: `الطلاب والمشرفون (${students.length})`, icon: Users },
                 {
@@ -1210,9 +1260,23 @@ export const AdminPortal: React.FC = () => {
                         <span>الأداء والتنفيذ: ★ {ev.executionRating}/٥</span>
                       </div>
                       {ev.notes && <p className="text-[#4a695c] leading-relaxed">{ev.notes}</p>}
-                      <span className="text-[11px] text-[#5b7569] block">
-                        {ev.evaluatorName} · {ev.createdAt}
-                      </span>
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t glass-divider">
+                        <span className="text-[11px] text-[#5b7569]">
+                          {ev.evaluatorName} · {ev.createdAt}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleEvaluationVisibility(ev.id)}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            ev.visibleToTarget
+                              ? 'bg-emerald-600/15 text-emerald-900'
+                              : 'bg-slate-500/12 text-[#375549]'
+                          }`}
+                        >
+                          {ev.visibleToTarget ? <Eye size={11} /> : <EyeOff size={11} />}
+                          <span>{ev.visibleToTarget ? 'ظاهر للمشرف' : 'مخفي'}</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1257,55 +1321,96 @@ export const AdminPortal: React.FC = () => {
                   const g = GROUP_MAP[student.groupId];
                   const contactRec = getParentContactRecord(student.id, activeWeek);
                   return (
-                    <div
-                      key={student.id}
-                      className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
+                    <div key={student.id} className="py-3 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setProfileStudentId(student.id)}
+                              className="font-bold text-sm text-[#0b261d] hover:text-emerald-800 truncate cursor-pointer"
+                            >
+                              {student.name}
+                            </button>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-700/10 text-emerald-900 text-[11px] font-bold">
+                              {g.name}
+                            </span>
+                            {contactRec && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/15 text-emerald-900 text-[11px] font-extrabold">
+                                <CheckCircle2 size={11} className="text-emerald-700" />
+                                تم التواصل ✓
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-rose-700 font-bold mt-0.5 tabular-nums">
+                            غياب {consecutiveAbsences} لقاءات متتالية · {student.parentName} (
+                            <span dir="ltr">{student.parentPhone}</span>)
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <WhatsAppButton
+                            student={student}
+                            groupName={g.name}
+                            kind="consecutive_absence"
+                            label="واتساب"
+                            currentWeekStatus={getStudentWeekAttendance(activeWeek, student.id)}
+                            onClick={() => markParentContacted(student.id, activeWeek)}
+                          />
                           <button
                             type="button"
-                            onClick={() => setProfileStudentId(student.id)}
-                            className="font-bold text-sm text-[#0b261d] hover:text-emerald-800 truncate cursor-pointer"
+                            onClick={() => toggleParentContacted(student.id, activeWeek)}
+                            className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                              contactRec
+                                ? 'bg-emerald-600/15 border-emerald-600/35 text-emerald-900'
+                                : 'bg-white/80 border-[#0b261d]/12 text-[#375549] hover:bg-white'
+                            }`}
                           >
-                            {student.name}
+                            {contactRec ? 'تم التواصل ✓' : 'تأكيد التواصل'}
                           </button>
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-700/10 text-emerald-900 text-[11px] font-bold">
-                            {g.name}
-                          </span>
-                          {contactRec && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/15 text-emerald-900 text-[11px] font-extrabold">
-                              <CheckCircle2 size={11} className="text-emerald-700" />
-                              تم التواصل ✓
-                            </span>
-                          )}
                         </div>
-                        <p className="text-xs text-rose-700 font-bold mt-0.5 tabular-nums">
-                          غياب {consecutiveAbsences} لقاءات متتالية · {student.parentName} (
-                          <span dir="ltr">{student.parentPhone}</span>)
-                        </p>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <WhatsAppButton
-                          student={student}
-                          groupName={g.name}
-                          kind="consecutive_absence"
-                          label="واتساب"
-                          currentWeekStatus={getStudentWeekAttendance(activeWeek, student.id)}
-                          onClick={() => markParentContacted(student.id, activeWeek)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => toggleParentContacted(student.id, activeWeek)}
-                          className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
-                            contactRec
-                              ? 'bg-emerald-600/15 border-emerald-600/35 text-emerald-900'
-                              : 'bg-white/80 border-[#0b261d]/12 text-[#375549] hover:bg-white'
-                          }`}
-                        >
-                          {contactRec ? 'تم التواصل ✓' : 'تأكيد التواصل'}
-                        </button>
+                      {/* Parent Reply Note on Consecutive Absence */}
+                      <div className="rounded-xl bg-white/70 border border-[#0b261d]/8 p-2.5 space-y-1.5 text-xs">
+                        {contactRec?.parentReplyNote && (
+                          <div className="text-emerald-950 font-bold flex flex-wrap items-center justify-between gap-2">
+                            <span>رد ولي الأمر: {contactRec.parentReplyNote}</span>
+                            {contactRec.parentReplyUpdatedAt && (
+                              <span className="text-[10px] text-[#5b7569]">
+                                {contactRec.parentReplyUpdatedAt}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={absenceReplyDrafts[student.id] ?? contactRec?.parentReplyNote ?? ''}
+                            onChange={(e) =>
+                              setAbsenceReplyDrafts((prev) => ({
+                                ...prev,
+                                [student.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="سجّل تعليق أو رد ولي الأمر على رسالة الغياب المتكرر..."
+                            className="flex-1 glass-input rounded-lg px-2.5 py-1.5 text-xs text-[#0b261d]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const text = (
+                                absenceReplyDrafts[student.id] ??
+                                contactRec?.parentReplyNote ??
+                                ''
+                              ).trim();
+                              updateParentAbsenceReply(student.id, activeWeek, text);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#0b5d44] text-white text-[11px] font-bold hover:bg-[#084c37] cursor-pointer shrink-0"
+                          >
+                            حفظ الرد
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1837,10 +1942,347 @@ export const AdminPortal: React.FC = () => {
         </div>
       )}
 
+      {/* TAB: Exclusive Admin Evaluations & Motivational Program Control */}
+      {adminTab === 'evals_motivation' && (
+        <div className="space-y-6">
+          {/* Motivational Program Banner Control (Visible at Top of Supervisor Portal) */}
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b glass-divider">
+              <div>
+                <h2 className="font-display font-extrabold text-xl text-[#0b261d] flex items-center gap-2">
+                  <Award size={20} className="text-amber-600" />
+                  <span>التحكم في البرنامج التحفيزي لمشرفي المجموعات</span>
+                </h2>
+                <p className="text-xs text-[#4a695c] mt-0.5">
+                  يظهر هذا الإعلان التحفيزي في أعلى صفحة كل مشرف بمجرد تفعيله.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updateMotivationalProgram({ enabled: !motivationalProgram.enabled })
+                }
+                className={`min-h-[40px] px-4 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  motivationalProgram.enabled
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {motivationalProgram.enabled ? <Eye size={14} /> : <EyeOff size={14} />}
+                <span>{motivationalProgram.enabled ? 'ظاهر للمشرفين' : 'مخفي حالياً'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="font-bold text-[#375549] block mb-1">عنوان البرنامج التحفيزي</label>
+                <input
+                  type="text"
+                  value={motivationalProgram.title}
+                  onChange={(e) => updateMotivationalProgram({ title: e.target.value })}
+                  className="w-full glass-input rounded-xl px-3 py-2 text-sm text-[#0b261d] font-bold"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-[#375549] block mb-1">وسام / شارة التميز</label>
+                <input
+                  type="text"
+                  value={motivationalProgram.badgeLabel}
+                  onChange={(e) => updateMotivationalProgram({ badgeLabel: e.target.value })}
+                  className="w-full glass-input rounded-xl px-3 py-2 text-sm text-[#0b261d]"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-[#375549] block mb-1">نص الحافز / الجائزة</label>
+                <input
+                  type="text"
+                  value={motivationalProgram.reward}
+                  onChange={(e) => updateMotivationalProgram({ reward: e.target.value })}
+                  className="w-full glass-input rounded-xl px-3 py-2 text-sm text-[#0b261d]"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <label className="font-bold text-[#375549] block mb-1">التفاصيل والمعايير للمشرفين</label>
+                <textarea
+                  rows={2}
+                  value={motivationalProgram.description}
+                  onChange={(e) => updateMotivationalProgram({ description: e.target.value })}
+                  className="w-full glass-input rounded-xl px-3 py-2 text-sm text-[#0b261d] resize-none"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Exclusive Admin Evaluation Form + Full Evaluation Log with Visibility Toggle */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <section className="lg:col-span-5 glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="pb-3 border-b glass-divider">
+                <h2 className="font-display font-extrabold text-lg text-[#0b261d] flex items-center gap-2">
+                  <Star size={18} className="text-amber-500 fill-amber-400" />
+                  <span>إضافة تقييم برنامج (حصري للإدارة)</span>
+                </h2>
+                <p className="text-xs text-[#4a695c] mt-0.5">
+                  اختر الجهة المقيَّمة (مجموعة أو لجنة البرامج) وتحكم في إظهار التقييم لها أو إبقائه
+                  خاصاً بالإدارة.
+                </p>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!evalProgramTitle.trim()) return;
+                  saveProgramEvaluation({
+                    weekNumber: activeWeek,
+                    groupId: evalGroupId,
+                    slotId: `admin-eval-${Date.now()}`,
+                    programTitle: evalProgramTitle.trim(),
+                    programType: evalProgramType,
+                    evaluatorRole: 'admin',
+                    prepQualityRating: evalPrepRating,
+                    executionRating: evalExecRating,
+                    notes: evalNotes.trim(),
+                    visibleToTarget: evalVisibleToTarget,
+                    targetKind: evalTargetKind,
+                    targetLabel:
+                      evalTargetKind === 'committee'
+                        ? 'لجنة الفعاليات والبرامج'
+                        : `مجموعة ${GROUP_MAP[evalGroupId].name}`,
+                  });
+                  setEvalProgramTitle('');
+                  setEvalNotes('');
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEvalTargetKind('group')}
+                    className={`min-h-[40px] rounded-xl font-extrabold cursor-pointer ${
+                      evalTargetKind === 'group'
+                        ? 'bg-[#0b5d44] text-white'
+                        : 'bg-white/75 text-[#28473b]'
+                    }`}
+                  >
+                    مجموعة طلابية
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEvalTargetKind('committee')}
+                    className={`min-h-[40px] rounded-xl font-extrabold cursor-pointer ${
+                      evalTargetKind === 'committee'
+                        ? 'bg-[#0b5d44] text-white'
+                        : 'bg-white/75 text-[#28473b]'
+                    }`}
+                  >
+                    لجنة الفعاليات والبرامج
+                  </button>
+                </div>
+
+                {evalTargetKind === 'group' && (
+                  <div>
+                    <label className="font-bold text-[#375549] block mb-1">المجموعة</label>
+                    <select
+                      value={evalGroupId}
+                      onChange={(e) => setEvalGroupId(e.target.value as GroupId)}
+                      className="w-full glass-input rounded-xl px-3 py-2 text-xs font-bold text-[#0b261d]"
+                    >
+                      {GROUPS.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          مجموعة {g.name} ({g.stageLabel})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="font-bold text-[#375549] block mb-1">اسم البرنامج / الفعالية</label>
+                  <input
+                    type="text"
+                    required
+                    value={evalProgramTitle}
+                    onChange={(e) => setEvalProgramTitle(e.target.value)}
+                    placeholder="مثال: مسابقة فرسان السيرة..."
+                    className="w-full glass-input rounded-xl px-3 py-2 text-sm text-[#0b261d]"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-bold text-[#375549] block mb-1">نوع البرنامج</label>
+                  <select
+                    value={evalProgramType}
+                    onChange={(e) => setEvalProgramType(e.target.value as ProgramSlotType)}
+                    className="w-full glass-input rounded-xl px-3 py-2 text-xs font-bold text-[#0b261d]"
+                  >
+                    <option value="qimi">برنامج قيمي</option>
+                    <option value="cultural_comp">مسابقة ثقافية</option>
+                    <option value="sports_comp">مسابقة رياضية</option>
+                    <option value="sports">نشاط رياضي</option>
+                    <option value="skills">مهارات وحوار</option>
+                    <option value="other">أخرى</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-[#375549] block mb-1 tabular-nums">
+                      جودة الإعداد ({evalPrepRating}/5)
+                    </label>
+                    <input
+                      type="range"
+                      min={1}
+                      max={5}
+                      value={evalPrepRating}
+                      onChange={(e) => setEvalPrepRating(Number(e.target.value))}
+                      className="w-full accent-[#0b5d44]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-[#375549] block mb-1 tabular-nums">
+                      الأداء والتنفيذ ({evalExecRating}/5)
+                    </label>
+                    <input
+                      type="range"
+                      min={1}
+                      max={5}
+                      value={evalExecRating}
+                      onChange={(e) => setEvalExecRating(Number(e.target.value))}
+                      className="w-full accent-[#0b5d44]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-bold text-[#375549] block mb-1">ملاحظات وتوصيات المقيم</label>
+                  <textarea
+                    rows={3}
+                    value={evalNotes}
+                    onChange={(e) => setEvalNotes(e.target.value)}
+                    placeholder="نقاط القوة ومقترحات التحسين للقاء القادم..."
+                    className="w-full glass-input rounded-xl px-3 py-2 text-sm text-[#0b261d] resize-none"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 rounded-xl bg-white/75 border border-[#0b261d]/10 px-3 py-2 cursor-pointer font-bold text-[#0b261d]">
+                  <input
+                    type="checkbox"
+                    checked={evalVisibleToTarget}
+                    onChange={(e) => setEvalVisibleToTarget(e.target.checked)}
+                    className="accent-[#0b5d44] w-4 h-4"
+                  />
+                  <span>إظهار هذا التقييم للمشرف / اللجنة المعنية</span>
+                </label>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] rounded-xl bg-[#0b5d44] text-white font-extrabold hover:bg-[#084c37] cursor-pointer"
+                >
+                  حفظ واعتماد التقييم
+                </button>
+              </form>
+            </section>
+
+            <section className="lg:col-span-7 glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b glass-divider">
+                <h2 className="font-display font-extrabold text-lg text-[#0b261d]">
+                  سجل جميع التقييمات ({programEvaluations.length})
+                </h2>
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'الكل' },
+                      { id: 'group', label: 'المجموعات' },
+                      { id: 'committee', label: 'اللجنة' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setEvalFilterKind(f.id)}
+                      className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ${
+                        evalFilterKind === f.id
+                          ? 'bg-[#0b5d44] text-white'
+                          : 'bg-white/70 text-[#28473b]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-3 max-h-[560px] overflow-y-auto">
+                {programEvaluations
+                  .filter((ev) =>
+                    evalFilterKind === 'all'
+                      ? true
+                      : (ev.targetKind ?? 'group') === evalFilterKind
+                  )
+                  .map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="rounded-2xl bg-white/75 border border-white/90 p-4 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <span className="font-display font-extrabold text-sm text-[#0b261d] block">
+                            {ev.programTitle}
+                          </span>
+                          <span className="text-[#4a695c]">
+                            {ev.targetLabel ?? `مجموعة ${GROUP_MAP[ev.groupId].name}`} · الأسبوع{' '}
+                            {ev.weekNumber} · {ev.evaluatorName}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleEvaluationVisibility(ev.id)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            ev.visibleToTarget
+                              ? 'bg-emerald-600/15 text-emerald-950 border border-emerald-700/25'
+                              : 'bg-slate-200/80 text-slate-700 border border-slate-300'
+                          }`}
+                        >
+                          {ev.visibleToTarget ? <Eye size={13} /> : <EyeOff size={13} />}
+                          <span>{ev.visibleToTarget ? 'ظاهر للجهة المعنية' : 'خاص بالإدارة فقط'}</span>
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 text-amber-800 font-extrabold tabular-nums">
+                        <span>الإعداد: ★ {ev.prepQualityRating}/٥</span>
+                        <span>التنفيذ: ★ {ev.executionRating}/٥</span>
+                      </div>
+                      {ev.notes && <p className="text-[#375549] leading-relaxed">{ev.notes}</p>}
+                    </div>
+                  ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: Supervisor Engagement & Activity Analytics */}
+      {adminTab === 'analytics' && <AdminSupervisorAnalyticsTab />}
+
+      {/* TAB: Real Server-Side AI Weekly Report */}
+      {adminTab === 'ai_report' && <AdminAIReportTab />}
+
+      {/* TAB: Warehouse Inventory & ZKTeco Biometric Bridge */}
+      {adminTab === 'warehouse_biometric' && (
+        <div className="space-y-6">
+          <WarehousePanel />
+          <div className="pt-2 border-t glass-divider">
+            <h2 className="font-display font-extrabold text-xl text-[#0b261d] mb-4 flex items-center gap-2">
+              <Fingerprint size={20} className="text-emerald-700" />
+              <span>ربط جهاز البصمة (ZKTeco API)</span>
+            </h2>
+            <BiometricSyncPanel />
+          </div>
+        </div>
+      )}
+
       {/* TAB 1.2: Multi-Semester Manager & Archiving (الفصول الدراسية) */}
       {adminTab === 'semesters' && <AdminSemestersTab />}
 
-      {/* TAB 1.5: Full-Semester Editable Calendar (الروزنامة الفصلية) */}
+      {/* TAB 1.5: Full-Semester Editable Calendar (الرزنامة الفصلية) */}
       {adminTab === 'calendar' && <SemesterCalendarView viewerAudience="admin" canEdit />}
 
       {/* TAB 4.5: Trips Approval & Usual Costs Configuration */}

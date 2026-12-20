@@ -733,6 +733,111 @@ export const SupervisorProgramsTab: React.FC<SupervisorProgramsTabProps> = ({
             )}
           </div>
 
+          {/* Target Assignment Picker (All / Internal Sub-Groups / Specific Students) */}
+          <div className="rounded-2xl bg-white/60 border border-[#0b261d]/10 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-[#0b261d] inline-flex items-center gap-1.5">
+                <Users size={15} className="text-emerald-700" />
+                <span>تكليف البرنامج لمن؟</span>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'جميع طلاب المجموعة' },
+                    { id: 'subgroups', label: 'مجموعات داخلية محددة' },
+                    { id: 'students', label: 'طلاب محددون' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTargetMode(opt.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      targetMode === opt.id
+                        ? 'bg-[#0b5d44] text-white border-[#0b5d44]'
+                        : 'bg-white text-[#375549] border-[#0b261d]/12 hover:bg-emerald-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {targetMode === 'subgroups' && (
+              <div className="space-y-2">
+                {groupSubTeams.length === 0 ? (
+                  <p className="text-xs text-amber-900 bg-amber-500/12 border border-amber-500/25 rounded-xl px-3 py-2 font-bold">
+                    لم تُنشئ فرقاً داخلية بعد. افتح تبويب «الفرق الداخلية» لإضافة فرق وتوزيع الطلاب عليها.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {groupSubTeams.map((sg) => {
+                      const active = targetSubGroupIds.includes(sg.id);
+                      return (
+                        <button
+                          key={sg.id}
+                          type="button"
+                          onClick={() =>
+                            setTargetSubGroupIds((prev) =>
+                              prev.includes(sg.id)
+                                ? prev.filter((id) => id !== sg.id)
+                                : [...prev, sg.id]
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                            active
+                              ? 'text-white border-transparent shadow-xs'
+                              : 'bg-white text-[#0b261d] border-[#0b261d]/15 hover:bg-white'
+                          }`}
+                          style={active ? { backgroundColor: sg.accentHex } : undefined}
+                        >
+                          {!active && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full"
+                              style={{ backgroundColor: sg.accentHex }}
+                            />
+                          )}
+                          <span>
+                            {sg.name} ({sg.studentIds.length})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {targetMode === 'students' && (
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pt-1">
+                {groupStudents.map((st) => {
+                  const active = targetStudentIds.includes(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() =>
+                        setTargetStudentIds((prev) =>
+                          prev.includes(st.id)
+                            ? prev.filter((id) => id !== st.id)
+                            : [...prev, st.id]
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#0b5d44] text-white border-[#0b5d44]'
+                          : 'bg-white text-[#28473b] border-[#0b261d]/12 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {st.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold text-[#0b261d]">

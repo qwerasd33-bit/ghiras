@@ -334,6 +334,9 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
   const [evNotes, setEvNotes] = useState('');
   const [evVisibleTo, setEvVisibleTo] = useState<CalendarAudience[]>(ALL_AUDIENCES);
   const [evTargetGroupId, setEvTargetGroupId] = useState<GroupId | 'all'>('all');
+  const [evReminderEnabled, setEvReminderEnabled] = useState(false);
+  const [evReminderDaysBefore, setEvReminderDaysBefore] = useState(1);
+  const [evReminderNote, setEvReminderNote] = useState('');
 
   const effectiveAudience: 'all' | CalendarAudience =
     viewerAudience === 'admin' ? adminAudiencePreview : viewerAudience;
@@ -507,6 +510,9 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
     setEvNotes('');
     setEvVisibleTo(ALL_AUDIENCES);
     setEvTargetGroupId('all');
+    setEvReminderEnabled(false);
+    setEvReminderDaysBefore(1);
+    setEvReminderNote('');
     setEditorOpen(true);
   };
 
@@ -521,6 +527,9 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
     setEvNotes(ev.notes || '');
     setEvVisibleTo(ev.visibleTo.length > 0 ? ev.visibleTo : ['admin']);
     setEvTargetGroupId(ev.targetGroupId ?? 'all');
+    setEvReminderEnabled(Boolean(ev.reminderEnabled));
+    setEvReminderDaysBefore(ev.reminderDaysBefore ?? 1);
+    setEvReminderNote(ev.reminderNote || '');
     setEditorOpen(true);
   };
 
@@ -562,6 +571,9 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
       notes: evNotes.trim() || undefined,
       visibleTo: evVisibleTo.length > 0 ? evVisibleTo : (['admin'] as CalendarAudience[]),
       targetGroupId: evTargetGroupId,
+      reminderEnabled: evReminderEnabled,
+      reminderDaysBefore: evReminderEnabled ? Math.max(0, evReminderDaysBefore) : undefined,
+      reminderNote: evReminderEnabled ? evReminderNote.trim() || undefined : undefined,
     };
     if (editingEventId) {
       updateCalendarEvent(editingEventId, payload);
@@ -612,7 +624,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b glass-divider">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#4a695c] font-bold">
-              <span className="text-emerald-800">الروزنامة الفصلية الكاملة (بالتقويم الهجري)</span>
+              <span className="text-emerald-800">الرزنامة الفصلية الكاملة (بالتقويم الهجري)</span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">{stats.programSaturdays} لقاء سبت أخضر</span>
               <span aria-hidden="true">·</span>
@@ -648,7 +660,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
                 }`}
               >
                 <Table2 size={14} />
-                <span>جدول الروزنامة</span>
+                <span>جدول الرزنامة</span>
               </button>
               <button
                 type="button"
@@ -686,7 +698,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
                   className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0b5d44] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 hover:bg-[#084c37] shadow-sm whitespace-nowrap cursor-pointer"
                 >
                   <CalendarPlus size={16} />
-                  <span>إضافة حدث للروزنامة</span>
+                  <span>إضافة حدث للرزنامة</span>
                 </button>
               </>
             )}
@@ -701,7 +713,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display font-bold text-sm text-[#0b261d]">
-                تعديل نطاق وتفاصيل الفصل الدراسي في الروزنامة
+                تعديل نطاق وتفاصيل الفصل الدراسي في الرزنامة
               </h3>
               <button
                 type="button"
@@ -1224,7 +1236,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
           >
             <div className="flex items-start justify-between gap-3 pb-4 border-b glass-divider">
               <div>
-                <p className="text-xs font-bold text-emerald-800">تفاصيل اليوم في الروزنامة</p>
+                <p className="text-xs font-bold text-emerald-800">تفاصيل اليوم في الرزنامة</p>
                 <h3 className="font-display font-extrabold text-xl text-[#0b261d] mt-0.5 tabular-nums">
                   {selectedDayInfo.formatted}
                 </h3>
@@ -1404,9 +1416,9 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
           >
             <div className="flex items-start justify-between gap-3 pb-4 border-b glass-divider">
               <div>
-                <p className="text-xs font-bold text-emerald-800">تحرير الروزنامة الفصلية</p>
+                <p className="text-xs font-bold text-emerald-800">تحرير الرزنامة الفصلية</p>
                 <h3 className="font-display font-extrabold text-xl text-[#0b261d] mt-0.5">
-                  {editingEventId ? 'تعديل حدث في الروزنامة' : 'إضافة حدث جديد للروزنامة'}
+                  {editingEventId ? 'تعديل حدث في الرزنامة' : 'إضافة حدث جديد للرزنامة'}
                 </h3>
               </div>
               <button
@@ -1658,6 +1670,48 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
                 />
               </div>
 
+              {/* Reminder Controls */}
+              <div className="rounded-2xl bg-amber-50/80 border border-amber-400/35 p-3.5 space-y-2.5">
+                <label className="flex items-center gap-2 text-xs font-extrabold text-amber-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={evReminderEnabled}
+                    onChange={(e) => setEvReminderEnabled(e.target.checked)}
+                    className="w-4 h-4 accent-[#0b5d44]"
+                  />
+                  <span>تفعيل تذكير تلقائي للحدث عبر إشعارات الجوال (PWA)</span>
+                </label>
+                {evReminderEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-900 mb-0.5">
+                        التذكير قبل (أيام)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={14}
+                        value={evReminderDaysBefore}
+                        onChange={(e) => setEvReminderDaysBefore(Number(e.target.value))}
+                        className="w-full rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-bold tabular-nums"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-amber-900 mb-0.5">
+                        نص التذكير (اختياري)
+                      </label>
+                      <input
+                        type="text"
+                        value={evReminderNote}
+                        onChange={(e) => setEvReminderNote(e.target.value)}
+                        placeholder="مثال: تجهيز أدوات اللقاء وإرسال إشعار لأولياء الأمور"
+                        className="w-full rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Footer Actions */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t glass-divider">
                 {editingEventId ? (
@@ -1688,7 +1742,7 @@ export const SemesterCalendarView: React.FC<SemesterCalendarViewProps> = ({
                     type="submit"
                     className="min-h-[42px] px-6 py-2 rounded-xl bg-[#0b5d44] text-white text-xs sm:text-sm font-extrabold hover:bg-[#084c37] shadow-sm cursor-pointer"
                   >
-                    {editingEventId ? 'حفظ التعديلات' : 'إضافة للروزنامة'}
+                    {editingEventId ? 'حفظ التعديلات' : 'إضافة للرزنامة'}
                   </button>
                 </div>
               </div>

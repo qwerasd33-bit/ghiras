@@ -6,6 +6,7 @@ export type RoleId =
   | 'finance'
   | 'support'
   | 'media'
+  | 'consultant'
   | 'admin';
 
 export type GroupId =
@@ -121,6 +122,12 @@ export interface PedagogicalNote {
   treatmentPlan?: string;
   treatmentCompleted?: boolean;
   treatmentImpact?: PlanImpactRating;
+  referredToConsultant?: boolean;
+  referredAt?: string;
+  consultantViewpoint?: string;
+  consultantUpdatedBy?: string;
+  consultantUpdatedAt?: string;
+  consultantStatus?: 'open' | 'follow_up' | 'resolved';
 }
 
 export type FeeStatus = 'paid' | 'unpaid';
@@ -319,6 +326,7 @@ export interface CommitteeCompetition {
   targetStage: 'all' | StageId;
   pointsReward: number;
   embeddedValue?: string;
+  executorName?: string;
   description: string;
   createdBy: string;
 }
@@ -406,6 +414,8 @@ export interface PurchaseRequest {
   reviewNote?: string;
   reviewedBy?: string;
   loggedToFinance?: boolean;
+  deliveryWindow?: 'current_week' | 'next_week';
+  fulfilledFromWarehouse?: boolean;
   createdAt: string;
 }
 
@@ -422,6 +432,7 @@ export interface DesignRequest {
   deadline: string;
   details: string;
   status: DesignStatus;
+  deliveryWindow?: 'current_week' | 'next_week';
   createdAt: string;
 }
 
@@ -449,6 +460,9 @@ export interface ProgramEvaluation {
   prepQualityRating: number; // 1..5 الإعداد وجودة الفكرة
   executionRating: number; // 1..5 الأداء والتنفيذ
   notes: string;
+  visibleToTarget?: boolean;
+  targetKind?: 'group' | 'committee';
+  targetLabel?: string;
   createdAt: string;
 }
 
@@ -478,6 +492,8 @@ export interface ParentContactRecord {
   weekNumber: number;
   contactedBy: string;
   contactedAt: string;
+  parentReplyNote?: string;
+  parentReplyUpdatedAt?: string;
 }
 
 /* === Supervisor-Created Interactive Student Programs (برامج المجموعة للطلاب) === */
@@ -645,7 +661,7 @@ export interface GroupTripPlan {
   adminNote?: string;
 }
 
-/* === Full-Semester Calendar (الروزنامة الفصلية) === */
+/* === Full-Semester Calendar (الرزنامة الفصلية) === */
 export type CalendarAudience =
   | 'admin'
   | 'supervisors'
@@ -682,6 +698,9 @@ export interface SemesterCalendarEvent {
   notes?: string;
   visibleTo: CalendarAudience[];
   targetGroupId?: GroupId | 'all';
+  reminderEnabled?: boolean;
+  reminderDaysBefore?: number;
+  reminderNote?: string;
   createdBy: string;
 }
 
@@ -872,6 +891,96 @@ export interface RecurringMeetingRule {
   timeLabel: string;
   location: string;
   notes?: string;
+}
+
+/* === Warehouse Inventory (المستودع) === */
+export type WarehouseCategory =
+  | 'ضيافة وتغذية'
+  | 'أدوات قرطاسية وأنشطة'
+  | 'جوائز وهدايا'
+  | 'مستلزمات رياضية'
+  | 'مطبوعات وتصاميم'
+  | 'أخرى';
+
+export interface WarehouseItem {
+  id: string;
+  name: string;
+  category: WarehouseCategory;
+  quantity: number;
+  minThreshold: number;
+  unit: string;
+  location: string;
+  notes?: string;
+  updatedAt: string;
+}
+
+/* === Motivational Program (البرنامج التحفيزي لمشرفي المجموعات) === */
+export interface MotivationalProgramConfig {
+  enabled: boolean;
+  title: string;
+  description: string;
+  target: string;
+  reward: string;
+  badgeLabel: string;
+  visibleGroupIds: GroupId[];
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/* === Recurring Meeting Checklist (قائمة مهام المشرف المتكررة كل لقاء) === */
+export interface MeetingChecklistItem {
+  id: string;
+  label: string;
+  isDefault?: boolean;
+}
+
+/* === Supervisor Activity Analytics (تحليل تفاعل المشرفين مع المنصة) === */
+export type SupervisorActionType =
+  | 'login'
+  | 'attendance'
+  | 'points'
+  | 'note'
+  | 'program'
+  | 'message'
+  | 'minutes'
+  | 'checklist';
+
+export interface SupervisorActivityLog {
+  id: string;
+  supervisorName: string;
+  groupId?: GroupId;
+  actionType: SupervisorActionType;
+  summary: string;
+  timestamp: string;
+}
+
+/* === AI Weekly Report (التقرير الأسبوعي بالذكاء الاصطناعي) === */
+export interface AIWeeklyReportData {
+  headline: string;
+  executiveSummary: string;
+  strengths: string[];
+  risksAndAlerts: string[];
+  recommendations: string[];
+  supervisorSpotlight: string;
+}
+
+export interface AIWeeklyReportRecord {
+  id: string;
+  weekNumber: number;
+  generatedAt: string;
+  generatedBy: string;
+  report: AIWeeklyReportData;
+}
+
+/* === Biometric Sync Log (سجل البصمة ZKTeco) === */
+export interface BiometricSyncLogItem {
+  id: string;
+  biometricId: string;
+  timestamp: string;
+  deviceSn?: string;
+  punchState?: 'in' | 'out' | 'check';
+  source?: 'sync' | 'webhook';
+  receivedAt?: string;
 }
 
 /* === Active Session Identity === */
